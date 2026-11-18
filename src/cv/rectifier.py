@@ -135,7 +135,7 @@ def rectify_document(
 
 if __name__ == "__main__":
     BASE = Path(__file__).resolve().parents[2]
-    img_path = BASE / "data" / "test_image2" / "id_3.jpeg"
+    img_path = BASE / "data" / "test_image" / "id.jpg"
     out_dir = BASE / "src" / "cv"
 
     image = cv2.imread(str(img_path))
