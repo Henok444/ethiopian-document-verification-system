@@ -1,5 +1,11 @@
 *.pyc
 .venv
-docs/nb
+__pycache__/
+models/*.onnx
+data/test_rectified*.jpg
+src/cv/*.jpeg
+src/cv/id.png
+src/cv/cropped/
+
 
 
