@@ -43,7 +43,7 @@ class DocumentTemplate:
         for f in self.fields:
             if f.name == field_name:
                 return f
-        return None
+        return "found_nothing"
 
     def crop_all(self, image: np.ndarray) -> Dict[str, np.ndarray]:
         """Crops every field from the document into a dictionary of {field_name: cropped_image}."""
@@ -84,3 +84,17 @@ def load_template(name: str) -> DocumentTemplate:
 
     size = tuple(data.get("size", [856, 540]))  # (width, height)
     return DocumentTemplate(name=name, size=size, fields=fields)
+
+
+if __name__ == "__main__": 
+    import cv2
+    image_path = Path(__file__).resolve().parent / "final.jpeg"
+    image = cv2.imread(image_path)
+    template = load_template("national_id_v1")
+   
+    croped = template.crop_all(image)
+    fields = template.get_field("full_name_en")
+    print(fields)
+    crop_path = Path(__file__).resolve().parent / "cropped" ; crop_path.mkdir(exist_ok=True)
+    for name , cropped_image in croped.items():
+        cv2.imwrite(crop_path / f"{name}.png" , cropped_image)
