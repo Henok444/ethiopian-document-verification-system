@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np 
+from typing import Union
 import cv2
 
 from src.cv.rectifier import rectify_document
@@ -19,14 +20,21 @@ class SegmentResult:
 
 BASE = Path(__file__).resolve().parent
 
+def segment(
+    img: Union[np.ndarray, Path, str],
+    template_name: str = "national_id_v1"
+) -> SegmentResult:
+    # If the caller passed a file path, read it from disk
+    if isinstance(img, (str, Path)):
+        image = cv2.imread(str(img))
+        if image is None:
+            raise FileNotFoundError(f"Could not load image from {img}")
+    # If the caller passed an already-loaded image array (e.g. from FastAPI / Streamlit)
+    elif isinstance(img, np.ndarray):
+        image = img
+    else:
+        raise TypeError(f"Expected np.ndarray, Path, or str, got {type(img)}")
 
-def segment(image_path: Path  , template_name:str)->SegmentResult:
-
-
-    image = cv2.imread(image_path)
-
-    if image is None:
-        raise SystemExit(f"Could not read {image_path}")
     
     quality_result = assess_image_quality(image)
 
