@@ -43,7 +43,7 @@ class DocumentTemplate:
         for f in self.fields:
             if f.name == field_name:
                 return f
-        return "found_nothing"
+        return None
 
     def crop_all(self, image: np.ndarray) -> Dict[str, np.ndarray]:
         """Crops every field from the document into a dictionary of {field_name: cropped_image}."""
