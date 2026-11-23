@@ -4,6 +4,7 @@ import numpy as np
 from src.ocr.base import BaseOCR, OCRResult
 from src.ocr.tesseract_backend import TesseractOCR
 from src.ocr.paddleocr_backend import PaddleOCR_Backend
+from src.ocr.surya_backend import SuryaEthiopicOCR
 
 
 class EnsembleOCR(BaseOCR):
@@ -11,19 +12,22 @@ class EnsembleOCR(BaseOCR):
         self,
         tesseract_engine: Optional[TesseractOCR] = None,
         paddle_engine: Optional[PaddleOCR_Backend] = None,
+        surya_engine: Optional[SuryaEthiopicOCR] = None
     ):
         self.tesseract = tesseract_engine or TesseractOCR()
         self.paddle = paddle_engine or PaddleOCR_Backend()
+        self.surya = surya_engine or SuryaEthiopicOCR()
 
     def recognize(self, image: np.ndarray, lang: str = "eng", psm: int = 7) -> OCRResult:
         """
         Runs ensemble strategy between Tesseract and PaddleOCR.
         """
         if lang == "amh":
-            tessract_ocr = self.tesseract
-
-            result = tessract_ocr.recognize(image=image , lang= lang , psm=psm )
-            return result
+            try:
+                return self.surya.recognize(image, lang="amh")
+            except Exception:
+                # Graceful fallback to Tesseract if Surya model is unavailable
+                return self.tesseract.recognize(image=image, lang="amh", psm=psm)
 
         paddle_ocr = self.paddle
 
@@ -53,10 +57,10 @@ if __name__ == "__main__":
     import cv2
 
     b = Path(__file__).resolve().parent
-    path = b / "full_name_en.png" 
+    path = b / "name.png" 
     image = cv2.imread(path)
     engine = EnsembleOCR()
 
 
-    print(engine.recognize(image , lang= "eng"))
+    print(engine.recognize(image , lang= "amh"))
 

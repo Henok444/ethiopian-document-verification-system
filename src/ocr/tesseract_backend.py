@@ -32,7 +32,7 @@ if __name__ == "__main__":
 
     b = Path(__file__).resolve().parent 
 
-    path = b / "full_name_en.png"
+    path = b / "name.png"
     image = cv2.imread(path)
     g = TesseractOCR()
     r = g.recognize(image= image)
