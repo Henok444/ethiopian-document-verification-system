@@ -31,7 +31,6 @@ def parse_name_from_national_id(
     
 
     final_list_of_name = [name.strip() for name in list_of_name if len(name.strip())>2]
-    print(final_list_of_name)
     if len(final_list_of_name) != 3:
         raise ValueError(f"expected 3 words separated by space but got {len(final_list_of_name)}")
 

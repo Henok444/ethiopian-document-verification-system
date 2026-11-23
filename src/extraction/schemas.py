@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 
 @dataclass
@@ -30,7 +30,12 @@ class IDField:
     is_valid_format: bool = True
     confidence: float = 1.0
 
+@dataclass
 
+class GenderField:
+    """Represent gender"""
+    gender : Optional[str] = None 
+    confidence: float = 1.0 
 @dataclass
 class ExtractedDocument:
     """Complete parsed entity returned by domain extractors."""
@@ -39,5 +44,5 @@ class ExtractedDocument:
     date_of_birth: Optional[DateField] = None
     date_of_expiry: Optional[DateField] = None
     id_number: Optional[IDField] = None
-    sex: Optional[str] = None
-    raw_fields: Dict[str, str] = field(default_factory=dict)
+    sex: Optional[GenderField] = None
+    raw_fields: Dict[str, Any] = field(default_factory=dict)
