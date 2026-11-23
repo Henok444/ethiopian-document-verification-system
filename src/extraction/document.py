@@ -15,13 +15,14 @@ def extract_national_id(
 
 
         name_field = ocr_fields["full_name_en"]
+        try:
+            name = parse_name_from_national_id(
+                    raw_text= name_field.text, 
+                    confidence= name_field.confidence , 
 
-        name = parse_name_from_national_id(
-                raw_text= name_field.text, 
-                confidence= name_field.confidence , 
-
-        )
-
+            )
+        except ValueError:
+              name = None
 
         date_of_expiry_field = ocr_fields["date_of_expiry_en"]
 
