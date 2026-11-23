@@ -22,16 +22,44 @@ def test_ensemble_real_crop_english():
     assert res.confidence >= 0.85
 
 
-def test_ensemble_routes_amharic_to_tesseract(monkeypatch):
+def test_ensemble_routes_amharic_to_surya():
+    class FakeSurya(BaseOCR):
+        def recognize(self, image, lang="amh", psm=7):
+            return OCRResult(text="ሰላም", confidence=0.95, engine="surya_ethiopic")
+
     class FakeTesseract(BaseOCR):
         def recognize(self, image, lang="eng", psm=7):
-            return OCRResult(text="ሰላም", confidence=0.92, engine="tesseract")
+            raise AssertionError("Tesseract should NOT be called if Surya succeeds!")
 
     class FakePaddle(BaseOCR):
         def recognize(self, image, lang="eng", psm=7):
             raise AssertionError("Paddle should NOT be called for Amharic!")
 
-    ensemble = EnsembleOCR(tesseract_engine=FakeTesseract(), paddle_engine=FakePaddle())
+    ensemble = EnsembleOCR(
+        tesseract_engine=FakeTesseract(),
+        paddle_engine=FakePaddle(),
+        surya_engine=FakeSurya(),
+    )
+    dummy = np.zeros((50, 100, 3), dtype=np.uint8)
+    res = ensemble.recognize(dummy, lang="amh")
+
+    assert res.text == "ሰላም"
+    assert res.engine == "surya_ethiopic"
+
+
+def test_ensemble_amharic_fallback_to_tesseract():
+    class BrokenSurya(BaseOCR):
+        def recognize(self, image, lang="amh", psm=7):
+            raise RuntimeError("Surya model offline")
+
+    class FakeTesseract(BaseOCR):
+        def recognize(self, image, lang="amh", psm=7):
+            return OCRResult(text="ሰላም", confidence=0.92, engine="tesseract")
+
+    ensemble = EnsembleOCR(
+        tesseract_engine=FakeTesseract(),
+        surya_engine=BrokenSurya(),
+    )
     dummy = np.zeros((50, 100, 3), dtype=np.uint8)
     res = ensemble.recognize(dummy, lang="amh")
 

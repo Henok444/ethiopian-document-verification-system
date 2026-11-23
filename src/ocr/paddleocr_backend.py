@@ -8,7 +8,7 @@ class PaddleOCR_Backend(BaseOCR):
         self.ocr = PaddleOCR(use_angle_cls=False, lang=lang, show_log=False)
 
 
-    def recognize(self, image, lang = "eng", psm = 7):
+    def recognize(self, image, lang = "en", psm = 7):
 
 
         result = self.ocr.ocr(img=image , cls= False)
@@ -35,7 +35,7 @@ if __name__ == "__main__":
 
     b = Path(__file__).resolve().parent
 
-    path = b / "full_name_en.png"
+    path = b / "name.png"
 
     image = cv2.imread(path)
 
