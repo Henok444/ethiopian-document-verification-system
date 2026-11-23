@@ -25,7 +25,7 @@ class DateField:
 @dataclass
 class IDField:
     """Represents an ID or Passport number."""
-    id_number: str
+    id_number: Optional[str] = None
     document_type: str = "national_id"     # "national_id", "passport", "kebele"
     is_valid_format: bool = True
     confidence: float = 1.0
