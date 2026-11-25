@@ -46,7 +46,12 @@ AMHARIC_FIELDS = (
 AFAAN_OROMO_FIELDS = (
     FieldSpec(
         "landholder_name",
-        ("Maqaa Abbaa Qabiyyee", "Maqaa Qabeessaa", "Obbo/Aadde"),
+        (
+            "Maqaa Abbaa Qabiyyee",
+            "Maqaa Abbaa Qabiyyee/ootaa",
+            "Maqaa Qabeessaa",
+            "Obbo/Aadde",
+        ),
         max_words=3,
     ),
     FieldSpec("region", ("Naannoo",), max_words=2),
@@ -60,7 +65,7 @@ AFAAN_OROMO_FIELDS = (
     ),
     FieldSpec(
         "area",
-        ("Bal'ina Lafaa", "Bal'ina"),
+        ("Bal'ina Lafaa", "Bal'ina", "Bali'ina"),
         value_pattern=AREA_PATTERN,
         min_label_score=NUMBER_LABEL_SCORE,
     ),

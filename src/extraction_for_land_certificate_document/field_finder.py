@@ -11,6 +11,8 @@ from src.ocr_for_land_certificate_document.reader import OCRLine
 LABEL_MATCH_THRESHOLD = 80
 MIN_VALUE_CHARS = 2
 MAX_RIGHT_GAP_IN_LINE_HEIGHTS = 4
+ROW_JOIN_GAP_IN_LINE_HEIGHTS = 2
+LABEL_TIE_MARGIN = 5
 _ETHIOPIC_SYLLABLES = range(0x1200, 0x135B)
 _IGNORED = set("፡።፣፤፥፦፧:;/\\.,-_()'\"’")
 _LEADING_SEPARATORS = " \t፡።፣፤፥፦:;/\\-.,_"
@@ -34,7 +36,8 @@ class FoundField:
     value: str
     confidence: float
     label_score: float
-    line_index: int
+    line_index: int  # value line, an index into the OCR lines
+    label_line_index: int | None = None  # None when found by fallback_pattern
 
 
 def _base_consonant(c: str) -> str:
@@ -107,6 +110,46 @@ def _below(lines: list[OCRLine], i: int) -> int | None:
     return min(candidates, key=lambda j: lines[j].bbox[1], default=None)
 
 
+def _row_group(lines: list[OCRLine], j: int, exclude: int) -> list[int]:
+    """Line j plus the boxes continuing it on the same row; docTR can split a line."""
+    group = [j]
+    while True:
+        x1, y1, x2, y2 = lines[group[-1]].bbox
+        max_gap = ROW_JOIN_GAP_IN_LINE_HEIGHTS * (y2 - y1)
+        following = [
+            k
+            for k, ln in enumerate(lines)
+            if k not in group
+            and k != exclude
+            and y1 <= (ln.bbox[1] + ln.bbox[3]) / 2 <= y2
+            and x1 < ln.bbox[0] <= x2 + max_gap
+        ]
+        if not following:
+            return group
+        group.append(min(following, key=lambda k: lines[k].bbox[0]))
+
+
+def _best_label_match(line: OCRLine, spec: FieldSpec) -> tuple[float, int, str]:
+    """Among near-equal label scores, prefer the match reaching furthest into the line.
+
+    Partial matching favours short labels, so "Maqaa Abbaa Qabiyyee" would beat
+    "Maqaa Abbaa Qabiyyee/ootaa" and leave "/ootaa" behind as the value.
+    """
+    matches = [
+        (*_match_label(label, text), text)
+        for label in spec.labels
+        for text in (line.text, line.alt_text)
+        if text
+    ]
+    if not matches:
+        return 0.0, 0, ""
+    best = max(score for score, _, _ in matches)
+    return max(
+        (m for m in matches if m[0] >= best - LABEL_TIE_MARGIN),
+        key=lambda m: (m[1], m[0]),
+    )
+
+
 def _find(
     lines: list[OCRLine],
     spec: FieldSpec,
@@ -114,32 +157,32 @@ def _find(
 ) -> FoundField | None:
     scored = []
     for i, line in enumerate(lines):
-        score, end, text = max(
-            (
-                (*_match_label(label, text), text)
-                for label in spec.labels
-                for text in (line.text, line.alt_text)
-                if text
-            ),
-            default=(0, 0, ""),
-        )
+        score, end, text = _best_label_match(line, spec)
         if score >= spec.min_label_score:
             scored.append((score, i, end, text))
 
     reread = spec.latin_value and latin_line is not None
     for score, i, label_end, label_text in sorted(scored, reverse=True):
-        options = [(i, label_text, label_end)] + [
-            (j, lines[j].text, 0)
+        options = [([i], label_text, label_end)] + [
+            (_row_group(lines, j, exclude=i), None, 0)
             for j in (_right_of(lines, i), _below(lines, i))
             if j is not None
         ]
-        for j, text, start in options:
-            readings = [(text[start:], lines[j].confidence)]
+        for group, text, start in options:
+            if text is None:
+                text = " ".join(lines[k].text for k in group)
+            readings = [(text[start:], min(lines[k].confidence for k in group))]
             if reread:
                 # The re-read text no longer lines up with label_end, so the value
                 # pattern searches the whole line.
-                latin = latin_line(j)
-                readings.insert(0, (latin.text, latin.confidence))
+                latin = [latin_line(k) for k in group]
+                readings.insert(
+                    0,
+                    (
+                        " ".join(ln.text for ln in latin),
+                        min(ln.confidence for ln in latin),
+                    ),
+                )
             for reading, confidence in readings:
                 value = _clean_value(reading, spec)
                 if value:
@@ -148,7 +191,8 @@ def _find(
                         value=value,
                         confidence=confidence * score / 100,
                         label_score=score,
-                        line_index=j,
+                        line_index=group[0],
+                        label_line_index=i,
                     )
 
     if spec.fallback_pattern:

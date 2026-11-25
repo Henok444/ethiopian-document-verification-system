@@ -147,6 +147,44 @@ def test_fallback_pattern_ignores_short_codes():
     assert find_fields(lines, (PARCEL,), reread_latin=lambda ln: ln) == {}
 
 
+OROMO_NAME = FieldSpec(
+    "name",
+    ("Maqaa Abbaa Qabiyyee", "Maqaa Abbaa Qabiyyee/ootaa"),
+    max_words=3,
+)
+
+
+def test_value_split_into_boxes_on_one_row_is_joined():
+    lines = [
+        line("Maqaa Abbaa Qabiyyee/ootaa", (99, 193, 253, 222)),
+        line("NAGGASAAL", (117, 212, 185, 238)),
+        line("LAMMAA SAADHAAOHA", (173, 216, 294, 243)),
+        line("ASHEETI WARQUU ABBABAA", (115, 235, 261, 263)),
+    ]
+    found = find_fields(lines, (OROMO_NAME,))
+    assert found["name"].value == "NAGGASAAL LAMMAA SAADHAAOHA"
+    assert found["name"].line_index == 1
+
+
+def test_boxes_far_apart_on_one_row_are_not_joined():
+    lines = [
+        line("Maqaa Abbaa Qabiyyee:", (0, 0, 250, 30)),
+        line("Caalaa Bultum", (0, 40, 150, 70)),
+        line("1264", (400, 42, 440, 68)),
+    ]
+    assert find_fields(lines, (OROMO_NAME,))["name"].value == "Caalaa Bultum"
+
+
+def test_longer_label_is_preferred_when_scores_are_close():
+    lines = [
+        line("Maqaa Abbaa Qabiyyec/ootaa", (99, 193, 253, 222)),
+        line("NAGGASAA LAMMAA", (117, 212, 294, 238)),
+    ]
+    found = find_fields(lines, (OROMO_NAME,))
+    assert found["name"].value == "NAGGASAA LAMMAA"
+    assert found["name"].label_line_index == 0
+
+
 def test_latin_value_without_reread_uses_original_text():
     lines = [line("የማሳ ስፋት፡ 0.25", (0, 0, 200, 30))]
     assert find_fields(lines, (LATIN_AREA,))["area"].value == "0.25"

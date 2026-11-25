@@ -1,8 +1,12 @@
 """Assemble an ExtractedDocument from land certificate OCR lines."""
 
+import csv
+import json
 from collections.abc import Callable
+from dataclasses import asdict
+from pathlib import Path
 
-from src.extraction.schemas import ExtractedDocument, NameField
+from src.extraction.schemas import DateField, ExtractedDocument, NameField
 from src.extraction_for_land_certificate_document.ethiopian_date import (
     parse_ethiopian_date,
 )
@@ -29,16 +33,77 @@ def extract_land_certificate(
     lines: list[OCRLine],
     language: Language,
     reread_latin: Callable[[OCRLine], OCRLine] | None = None,
+    debug_dir: Path | None = None,
 ) -> ExtractedDocument:
     """Pass LandCertificateOCR.reread_latin so digit/code values are read in English."""
-    found = find_fields(lines, LAND_CERTIFICATE_FIELDS[language], reread_latin)
+    rereads: list[OCRLine] = []
+    reread = reread_latin
+    if reread_latin is not None and debug_dir is not None:
+
+        def reread(line: OCRLine) -> OCRLine:
+            result = reread_latin(line)
+            rereads.append(result)
+            return result
+
+    specs = LAND_CERTIFICATE_FIELDS[language]
+    found = find_fields(lines, specs, reread)
     name = found.get("landholder_name")
     issue = found.get("issue_date")
+    date_of_issue = (
+        parse_ethiopian_date(issue.value, issue.confidence) if issue else None
+    )
+
+    if debug_dir is not None:
+        _save_debug(
+            lines, [s.name for s in specs], found, date_of_issue, rereads, debug_dir
+        )
+
     return ExtractedDocument(
         document_type="land_certificate",
         name=_to_name(name) if name else None,
-        date_of_issue=parse_ethiopian_date(issue.value, issue.confidence)
-        if issue
-        else None,
+        date_of_issue=date_of_issue,
         raw_fields=found,
     )
+
+
+def _line_info(lines: list[OCRLine], index: int | None) -> dict | None:
+    if index is None:
+        return None
+    line = lines[index]
+    return {"line_id": line.line_id, "text": line.text, "alt_text": line.alt_text}
+
+
+def _save_debug(
+    lines: list[OCRLine],
+    field_names: list[str],
+    found: dict[str, FoundField],
+    date_of_issue: DateField | None,
+    rereads: list[OCRLine],
+    debug_dir: Path,
+) -> None:
+    """Write 03_fields.json (every field, found or not) and 03_latin_rereads.csv."""
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    fields = {}
+    for name in field_names:
+        f = found.get(name)
+        fields[name] = f and {
+            "value": f.value,
+            "confidence": round(f.confidence, 3),
+            "label_score": round(f.label_score, 1),
+            "label_line": _line_info(lines, f.label_line_index),
+            "value_line": _line_info(lines, f.line_index),
+        }
+    report = {
+        "fields": fields,
+        "issue_date_parsed": date_of_issue and asdict(date_of_issue),
+    }
+    (debug_dir / "03_fields.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with open(
+        debug_dir / "03_latin_rereads.csv", "w", newline="", encoding="utf-8-sig"
+    ) as f:
+        writer = csv.writer(f)
+        writer.writerow(["line_id", "confidence", "english_text"])
+        for line in rereads:
+            writer.writerow([line.line_id, round(line.confidence, 3), line.text])

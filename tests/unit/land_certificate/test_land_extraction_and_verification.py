@@ -69,6 +69,26 @@ def test_extract_afaan_oromo_certificate():
     assert doc.date_of_issue.ethiopian_date == "12/03/2015"
 
 
+OROMO_MAP_CERTIFICATE = [  # line positions and OCR text from the real cer_3.png
+    line("Naannoo Oromiyaa", (99, 120, 220, 145)),
+    line("Aanaa Lumee", (99, 160, 220, 185)),
+    line("Maqaa Abbaa Qabiyyec/ootaa", (99, 193, 253, 222)),
+    line("NAGGASAAL", (117, 212, 185, 238)),
+    line("LAMMAA SAADHAAOHA", (173, 216, 294, 243)),
+    line("ASHEETI WARQUU ABBABAA", (115, 235, 261, 263)),
+    line("Baliina/hek 0.71", (84, 305, 202, 332)),
+]
+
+
+def test_extract_oromo_map_certificate():
+    doc = extract_land_certificate(OROMO_MAP_CERTIFICATE, Language.AFAAN_OROMO)
+
+    assert doc.name.full_name == "NAGGASAAL LAMMAA SAADHAAOHA"
+    assert doc.raw_fields["region"].value == "Oromiyaa"
+    assert doc.raw_fields["woreda"].value == "Lumee"
+    assert doc.raw_fields["area"].value == "0.71"
+
+
 def test_complete_certificate_passes():
     doc = extract_land_certificate(AMHARIC_CERTIFICATE, Language.AMHARIC)
     result = verify_land_certificate(doc, today=TODAY)

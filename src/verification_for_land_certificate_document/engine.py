@@ -1,6 +1,9 @@
 """Verification rules for land certificates."""
 
+import json
+from dataclasses import asdict
 from datetime import date
+from pathlib import Path
 
 from src.extraction.schemas import ExtractedDocument
 from src.verification.schemas import RuleResult, VerificationResult, VerificationStatus
@@ -94,6 +97,7 @@ def verify_land_certificate(
     document: ExtractedDocument,
     min_confidence: float = 0.80,
     today: date | None = None,
+    debug_dir: Path | None = None,
 ) -> VerificationResult:
     rules = [
         _name_rule(document, min_confidence),
@@ -107,9 +111,15 @@ def verify_land_certificate(
         status = VerificationStatus.NEEDS_REVIEW
     else:
         status = VerificationStatus.PASSED
-    return VerificationResult(
+    result = VerificationResult(
         status=status,
         rule_results=rules,
         document_type="land_certificate",
         summary=f"Land Certificate verification {status.value.upper()}",
     )
+    if debug_dir is not None:
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "04_verification.json").write_text(
+            json.dumps(asdict(result), ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    return result

@@ -1,7 +1,9 @@
 """Read land certificate lines with one recognizer chosen by the document's language."""
 
+import csv
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 
 import numpy as np
 
@@ -35,6 +37,7 @@ class OCRLine:
     bbox: tuple[int, int, int, int]
     crop: np.ndarray | None = field(default=None, repr=False, compare=False)
     alt_text: str = ""  # second reading, used only to find labels Surya garbles
+    line_id: int = -1  # index of the detected line, matches lines/line_XXX.png
 
 
 def is_plausible_length(text: str, width: int, height: int) -> bool:
@@ -49,22 +52,36 @@ class LandCertificateOCR:
         self.engine = engine or EnsembleOCR()
         self.label_engine = label_engine or TesseractOCR()
 
-    def read(self, lines: list[TextLine], language: Language) -> list[OCRLine]:
+    def read(
+        self,
+        lines: list[TextLine],
+        language: Language,
+        debug_dir: Path | None = None,
+    ) -> list[OCRLine]:
         """Recognize every line; drop empty, too-small, and invented-text lines."""
         lang = _ENGINE_LANG[language]
-        result = []
-        for line in lines:
+        result, rows = [], []
+        for line_id, line in enumerate(lines):
             h, w = line.crop.shape[:2]
+            row = {"line_id": line_id, "bbox": line.bbox, "confidence": "", "text": ""}
+            rows.append(row)
             if h < MIN_LINE_HEIGHT or w < MIN_LINE_WIDTH:
+                row["status"] = "dropped_too_small"
                 continue
             ocr = self.engine.recognize(line.crop, lang=lang, psm=7)
             text = ocr.text.strip()
-            if not text or not is_plausible_length(text, w, h):
+            row.update(text=text, confidence=round(ocr.confidence, 3))
+            if not text:
+                row["status"] = "dropped_empty"
+                continue
+            if not is_plausible_length(text, w, h):
+                row["status"] = "dropped_invented_text"
                 continue
             alt_text = ""
             if language == Language.AMHARIC:
                 alt = self.label_engine.recognize(line.crop, lang="amh", psm=7)
                 alt_text = alt.text.strip()
+            row.update(status="kept", alt_text=alt_text)
             result.append(
                 OCRLine(
                     text=text,
@@ -72,8 +89,11 @@ class LandCertificateOCR:
                     bbox=line.bbox,
                     crop=line.crop,
                     alt_text=alt_text,
+                    line_id=line_id,
                 )
             )
+        if debug_dir is not None:
+            _save_debug(rows, debug_dir)
         return result
 
     def reread_latin(self, line: OCRLine) -> OCRLine:
@@ -86,4 +106,18 @@ class LandCertificateOCR:
             confidence=ocr.confidence,
             bbox=line.bbox,
             crop=line.crop,
+            line_id=line.line_id,
         )
+
+
+_OCR_COLUMNS = ["line_id", "status", "confidence", "bbox", "text", "alt_text"]
+
+
+def _save_debug(rows: list[dict], debug_dir: Path) -> None:
+    """Write 02_ocr.csv: every detected line, whether it was kept, and both readings."""
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    # utf-8-sig so Excel shows Ge'ez correctly.
+    with open(debug_dir / "02_ocr.csv", "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=_OCR_COLUMNS, restval="")
+        writer.writeheader()
+        writer.writerows(rows)
