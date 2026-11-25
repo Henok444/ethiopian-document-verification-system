@@ -3,6 +3,7 @@ Verification Rules Engine: Evaluates ExtractedDocument against business & KYC ru
 """
 from .cross_verifier import CrossDocumentVerificationResult, verify_borrower_and_land
 from .engine import verify_national_id
+from .kebele_id import verify_kebele_id
 from .name_matcher import match_names
 from .schemas import RuleResult, VerificationResult, VerificationStatus
 
@@ -12,6 +13,7 @@ __all__ = [
     "VerificationResult",
     "CrossDocumentVerificationResult",
     "verify_national_id",
+    "verify_kebele_id",
     "verify_borrower_and_land",
     "match_names",
 ]

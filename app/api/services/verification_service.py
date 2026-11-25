@@ -47,6 +47,8 @@ class VerificationService:
         land_image: UploadFile,
         land_language: Language,
         woreda: str | None,
+        id_language: Language | None = None,
+        use_id_template: bool = False,
     ) -> LoanVerificationResponse:
         self.validate_image_metadata(id_image)
         self.validate_image_metadata(land_image)
@@ -60,5 +62,7 @@ class VerificationService:
             land_image=land_array,
             land_language=land_language,
             woreda=woreda,
+            id_language=id_language,
+            use_id_template=use_id_template,
         )
         return LoanVerificationResponse.from_result(result)

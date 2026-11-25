@@ -7,9 +7,9 @@ from typing import Optional
 
 from src.extraction.schemas import ExtractedDocument
 from src.verification.engine import verify_national_id
+from src.verification.kebele_id import verify_kebele_id
 from src.verification.name_matcher import match_names
 from src.verification.schemas import RuleResult, VerificationResult, VerificationStatus
-from src.verification_for_land_certificate_document import verify_land_certificate
 
 _STATUS_RANK = {
     VerificationStatus.PASSED: 0,
@@ -60,7 +60,16 @@ def verify_borrower_and_land(
       2. Land Certificate rules (landholder name, woreda, issue date)
       3. Cross-document Name Match (borrower vs any registered landholder)
     """
-    id_result = verify_national_id(id_document, min_confidence=min_confidence)
+    # Imported here: the land rules import src.verification.schemas, whose package
+    # __init__ imports this module, so a top-level import is circular.
+    from src.verification_for_land_certificate_document import verify_land_certificate
+
+    if id_document.document_type == "kebele_id":
+        id_result = verify_kebele_id(
+            id_document, min_confidence=min_confidence, today=today
+        )
+    else:
+        id_result = verify_national_id(id_document, min_confidence=min_confidence)
     land_result = verify_land_certificate(
         land_document, min_confidence=min_confidence, today=today
     )

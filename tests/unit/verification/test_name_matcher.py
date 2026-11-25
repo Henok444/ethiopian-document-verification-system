@@ -7,6 +7,8 @@ from src.verification.name_matcher import match_names
 from src.verification.schemas import VerificationStatus
 
 TODAY = date(2026, 11, 25)
+# Kebele IDs are valid for one year from issue; this one is still valid on TODAY.
+RECENT_ISSUE = DateField(raw_text="01/01/2019", gregorian_date="2026-09-11", ethiopian_date="01/01/2019", confidence=0.98)
 
 
 def land_certificate(name, additional_names=()):
@@ -28,6 +30,7 @@ def borrower(full_name):
         date_of_birth=DateField(raw_text="11/Sep/1991", gregorian_date="1991-09-11", confidence=0.98),
         date_of_expiry=DateField(raw_text="19/Sep/2031", gregorian_date="2031-09-19", is_expired=False, confidence=0.99),
         id_number=IDField(id_number="285473403197", is_valid_format=True, confidence=0.99),
+        date_of_issue=RECENT_ISSUE,
     )
 
 
@@ -81,6 +84,7 @@ def test_verify_borrower_and_land_matching_application():
         date_of_expiry=DateField(raw_text="19/Sep/2031", gregorian_date="2031-09-19", is_expired=False, confidence=0.99),
         id_number=IDField(id_number="285473403197", is_valid_format=True, confidence=0.99),
         sex=GenderField(gender="male", confidence=0.95),
+        date_of_issue=RECENT_ISSUE,
     )
 
     land_doc = land_certificate(

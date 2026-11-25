@@ -1,8 +1,9 @@
-"""Run the land certificate pipeline and save every stage's output for inspection.
+"""Run the line-based pipeline and save every stage's output for inspection.
 
 Usage:
     python experiment/run_land_pipeline.py IMG --language amharic
     python experiment/run_land_pipeline.py IMG --language afaan_oromo --out DIR
+    python experiment/run_land_pipeline.py IMG --language amharic --document id
 
 Writes to DIR (default data/debug_land/<image name>/):
     00_input.png, 01_lines.png, lines/  line detection
@@ -24,12 +25,14 @@ sys.path.insert(0, str(ROOT))
 
 from src.cv_for_land_certificate_document import segment  # noqa: E402
 from src.extraction_for_land_certificate_document import (  # noqa: E402
+    extract_id_card,
     extract_land_certificate,
 )
 from src.ocr_for_land_certificate_document import (  # noqa: E402
     LandCertificateOCR,
     Language,
 )
+from src.verification.kebele_id import verify_kebele_id  # noqa: E402
 from src.verification_for_land_certificate_document import (  # noqa: E402
     verify_land_certificate,
 )
@@ -62,6 +65,7 @@ def main() -> None:
     parser.add_argument(
         "--language", required=True, choices=[lang.value for lang in Language]
     )
+    parser.add_argument("--document", choices=["land", "id"], default="land")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
 
@@ -83,10 +87,9 @@ def main() -> None:
         alt = f"   | tesseract: {line.alt_text}" if line.alt_text else ""
         print(f"  line_{line.line_id:03d}  {line.confidence:.2f}  {line.text}{alt}")
 
-    print(f"\n=== 3. field extraction -> {out}/03_fields.json")
-    doc = extract_land_certificate(
-        ocr_lines, language, reread_latin=reader.reread_latin, debug_dir=out
-    )
+    print(f"\n=== 3. field extraction ({args.document}) -> {out}/03_fields.json")
+    extract = extract_id_card if args.document == "id" else extract_land_certificate
+    doc = extract(ocr_lines, language, reread_latin=reader.reread_latin, debug_dir=out)
     for name, f in doc.raw_fields.items():
         label = (
             f"line_{ocr_lines[f.label_line_index].line_id:03d}"
@@ -99,10 +102,20 @@ def main() -> None:
             f"value=line_{ocr_lines[f.line_index].line_id:03d}"
         )
     print(f"  issue date parsed: {doc.date_of_issue}")
+    if args.document == "id":
+        print(f"  name: {doc.name and doc.name.full_name}")
+        print(f"  sex: {doc.sex and doc.sex.gender}")
+        print(f"  date of birth: {doc.date_of_birth}")
+        print(f"  id number: {doc.id_number}")
+    else:
+        print(
+            f"  additional landholders: {[h.full_name for h in doc.additional_names]}"
+        )
     draw_fields(image, ocr_lines, doc.raw_fields, out / "05_fields.png")
 
     print(f"\n=== 4. verification -> {out}/04_verification.json")
-    result = verify_land_certificate(doc, debug_dir=out)
+    verify = verify_kebele_id if args.document == "id" else verify_land_certificate
+    result = verify(doc, debug_dir=out)
     print(f"STATUS: {result.status.value}")
     for rule in result.rule_results:
         print(

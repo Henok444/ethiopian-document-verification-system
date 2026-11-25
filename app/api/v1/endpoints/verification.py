@@ -28,5 +28,15 @@ async def verify_loan(
     woreda: Annotated[
         str | None, Form(description="Woreda stated on the application")
     ] = None,
+    id_language: Annotated[
+        Language | None,
+        Form(description="Language of the ID card (default: land_language)"),
+    ] = None,
+    use_id_template: Annotated[
+        bool,
+        Form(description="Read the ID with the Fayda template instead of lines"),
+    ] = False,
 ) -> LoanVerificationResponse:
-    return await service.verify_loan(id_image, land_image, land_language, woreda)
+    return await service.verify_loan(
+        id_image, land_image, land_language, woreda, id_language, use_id_template
+    )

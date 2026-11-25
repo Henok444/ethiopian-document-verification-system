@@ -12,7 +12,10 @@ from src.cv.templates import load_template
 from src.cv_for_land_certificate_document import segment as segment_land
 from src.extraction.document import extract_national_id
 from src.extraction.schemas import ExtractedDocument
-from src.extraction_for_land_certificate_document import extract_land_certificate
+from src.extraction_for_land_certificate_document import (
+    extract_id_card,
+    extract_land_certificate,
+)
 from src.ocr.ensemble import EnsembleOCR
 from src.ocr_for_land_certificate_document import LandCertificateOCR, Language
 from src.verification.cross_verifier import (
@@ -29,7 +32,7 @@ def _ensemble() -> EnsembleOCR:
     return EnsembleOCR()
 
 
-def read_id_document(
+def read_id_with_template(
     image: Image, template_name: str = "national_id_v1"
 ) -> tuple[ExtractedDocument | None, list[str]]:
     """Template pipeline for ID cards; returns (None, reasons) if rejected."""
@@ -45,12 +48,26 @@ def read_id_document(
     return extract_national_id(fields), []
 
 
+def _read_lines(image: Image, language: Language, debug_dir: Path | None):
+    reader = LandCertificateOCR(engine=_ensemble())
+    lines = segment_land(image, debug_dir=debug_dir)
+    return reader, reader.read(lines, language, debug_dir=debug_dir)
+
+
+def read_id_with_lines(
+    image: Image, language: Language, debug_dir: Path | None = None
+) -> ExtractedDocument:
+    """Line-based pipeline for Kebele ID cards: no template needed."""
+    reader, ocr_lines = _read_lines(image, language, debug_dir)
+    return extract_id_card(
+        ocr_lines, language, reread_latin=reader.reread_latin, debug_dir=debug_dir
+    )
+
+
 def read_land_certificate(
     image: Image, language: Language, debug_dir: Path | None = None
 ) -> ExtractedDocument:
-    reader = LandCertificateOCR(engine=_ensemble())
-    lines = segment_land(image, debug_dir=debug_dir)
-    ocr_lines = reader.read(lines, language, debug_dir=debug_dir)
+    reader, ocr_lines = _read_lines(image, language, debug_dir)
     return extract_land_certificate(
         ocr_lines, language, reread_latin=reader.reread_latin, debug_dir=debug_dir
     )
@@ -84,15 +101,26 @@ def verify_loan_application(
     land_image: Image,
     land_language: Language,
     woreda: str | None = None,
+    id_language: Language | None = None,
+    use_id_template: bool = False,
     id_template: str = "national_id_v1",
     debug_dir: Path | None = None,
 ) -> CrossDocumentVerificationResult:
     """Read both documents and run the cross-document decision.
 
-    With debug_dir, land certificate stages go to debug_dir/land and the final
-    decision to debug_dir/result.json.
+    The ID card is read with the line-based pipeline in id_language (default:
+    land_language) unless use_id_template is set. With debug_dir, stages go to
+    debug_dir/id and debug_dir/land and the decision to debug_dir/result.json.
     """
-    id_document, rejection = read_id_document(id_image, id_template)
+    rejection: list[str] = []
+    if use_id_template:
+        id_document, rejection = read_id_with_template(id_image, id_template)
+    else:
+        id_document = read_id_with_lines(
+            id_image,
+            id_language or land_language,
+            debug_dir=debug_dir / "id" if debug_dir else None,
+        )
     if id_document is None:
         result = _rejected_id(rejection, woreda)
     else:
