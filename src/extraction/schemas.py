@@ -44,6 +44,7 @@ class ExtractedDocument:
     date_of_birth: Optional[DateField] = None
     date_of_expiry: Optional[DateField] = None
     date_of_issue: Optional[DateField] = None
+    additional_names: list[NameField] = field(default_factory=list)  # e.g. co-holders
     id_number: Optional[IDField] = None
     sex: Optional[GenderField] = None
     raw_fields: Dict[str, Any] = field(default_factory=dict)

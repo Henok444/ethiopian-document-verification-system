@@ -13,20 +13,32 @@ from src.extraction_for_land_certificate_document.ethiopian_date import (
 from src.extraction_for_land_certificate_document.field_finder import (
     FoundField,
     find_fields,
+    following_rows,
 )
 from src.extraction_for_land_certificate_document.fields import LAND_CERTIFICATE_FIELDS
 from src.ocr_for_land_certificate_document.reader import Language, OCRLine
 
+MAX_ADDITIONAL_HOLDERS = 4
+_NAME_WORDS = 3
 
-def _to_name(field: FoundField) -> NameField:
-    words = field.value.split()
+
+def _to_name(text: str, confidence: float) -> NameField:
+    words = text.split()[:_NAME_WORDS]
     return NameField(
         first_name=words[0],
         father_name=words[1] if len(words) > 1 else "",
         grandfather_name=words[2] if len(words) > 2 else None,
         full_name=" ".join(words),
-        confidence=field.confidence,
+        confidence=confidence,
     )
+
+
+def _additional_holders(lines, name: FoundField, specs) -> list[NameField]:
+    other_labels = tuple(
+        label for s in specs if s.name != "landholder_name" for label in s.labels
+    )
+    rows = following_rows(lines, name, other_labels, MAX_ADDITIONAL_HOLDERS)
+    return [_to_name(text, confidence) for text, confidence in rows]
 
 
 def extract_land_certificate(
@@ -52,16 +64,24 @@ def extract_land_certificate(
     date_of_issue = (
         parse_ethiopian_date(issue.value, issue.confidence) if issue else None
     )
+    holders = _additional_holders(lines, name, specs) if name else []
 
     if debug_dir is not None:
         _save_debug(
-            lines, [s.name for s in specs], found, date_of_issue, rereads, debug_dir
+            lines,
+            [s.name for s in specs],
+            found,
+            date_of_issue,
+            holders,
+            rereads,
+            debug_dir,
         )
 
     return ExtractedDocument(
         document_type="land_certificate",
-        name=_to_name(name) if name else None,
+        name=_to_name(name.value, name.confidence) if name else None,
         date_of_issue=date_of_issue,
+        additional_names=holders,
         raw_fields=found,
     )
 
@@ -78,6 +98,7 @@ def _save_debug(
     field_names: list[str],
     found: dict[str, FoundField],
     date_of_issue: DateField | None,
+    holders: list[NameField],
     rereads: list[OCRLine],
     debug_dir: Path,
 ) -> None:
@@ -96,6 +117,7 @@ def _save_debug(
     report = {
         "fields": fields,
         "issue_date_parsed": date_of_issue and asdict(date_of_issue),
+        "additional_landholders": [h.full_name for h in holders],
     }
     (debug_dir / "03_fields.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"

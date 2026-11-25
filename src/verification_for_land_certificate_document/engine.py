@@ -25,13 +25,7 @@ def _name_rule(document: ExtractedDocument, min_confidence: float) -> RuleResult
             f"minimum {min_confidence:.2f}",
             name.full_name,
         )
-    if not name.father_name:
-        return RuleResult(
-            "landholder_name",
-            VerificationStatus.NEEDS_REVIEW,
-            "Landholder name has one part; expected at least name and father's name",
-            name.full_name,
-        )
+    # A one-word name is accepted: Surya often drops the space between name parts.
     return RuleResult(
         "landholder_name",
         VerificationStatus.PASSED,

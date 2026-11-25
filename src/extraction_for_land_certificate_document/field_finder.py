@@ -210,6 +210,37 @@ def _find(
     return None
 
 
+def following_rows(
+    lines: list[OCRLine],
+    found: FoundField,
+    stop_labels: tuple[str, ...],
+    limit: int,
+) -> list[tuple[str, float]]:
+    """Text rows listed below a value that sat under its label (e.g. co-holders).
+
+    Stops at a row containing a digit or another field's label.
+    """
+    if found.label_line_index is None or found.label_line_index == found.line_index:
+        return []
+    rows: list[tuple[str, float]] = []
+    current = found.line_index
+    while len(rows) < limit:
+        j = _below(lines, current)
+        if j is None:
+            break
+        group = _row_group(lines, j, exclude=found.label_line_index)
+        text = " ".join(lines[k].text for k in group)
+        is_label = any(
+            _match_label(label, text)[0] >= LABEL_MATCH_THRESHOLD
+            for label in stop_labels
+        )
+        if is_label or any(c.isdigit() for c in text):
+            break
+        rows.append((text, min(lines[k].confidence for k in group)))
+        current = j
+    return rows
+
+
 def find_fields(
     lines: list[OCRLine],
     specs: tuple[FieldSpec, ...],

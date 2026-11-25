@@ -1,13 +1,21 @@
 """
 Cross-Document Verifier: Orchestrates joint verification between Kebele/National ID and Landholding Certificate.
 """
-from dataclasses import dataclass, field
-from typing import List, Optional
+from dataclasses import dataclass
+from datetime import date
+from typing import Optional
 
 from src.extraction.schemas import ExtractedDocument
 from src.verification.engine import verify_national_id
 from src.verification.name_matcher import match_names
 from src.verification.schemas import RuleResult, VerificationResult, VerificationStatus
+from src.verification_for_land_certificate_document import verify_land_certificate
+
+_STATUS_RANK = {
+    VerificationStatus.PASSED: 0,
+    VerificationStatus.NEEDS_REVIEW: 1,
+    VerificationStatus.FAILED: 2,
+}
 
 
 @dataclass
@@ -21,77 +29,55 @@ class CrossDocumentVerificationResult:
     woreda: Optional[str] = None
 
 
+def _match_any_holder(
+    id_document: ExtractedDocument,
+    land_document: ExtractedDocument,
+    pass_threshold: float,
+) -> RuleResult:
+    """Match the borrower against every landholder and keep the best result."""
+    id_name = id_document.name if id_document.name else ""
+    holders = [land_document.name, *land_document.additional_names]
+    results = [
+        match_names(id_name=id_name, land_name=h or "", pass_threshold=pass_threshold)
+        for h in holders
+    ]
+    return min(results, key=lambda r: _STATUS_RANK[r.status])
+
+
 def verify_borrower_and_land(
     id_document: ExtractedDocument,
     land_document: ExtractedDocument,
     woreda: Optional[str] = None,
     min_confidence: float = 0.80,
     name_pass_threshold: float = 0.85,
+    today: Optional[date] = None,
 ) -> CrossDocumentVerificationResult:
     """
     Jointly verifies a borrower's ID card and Landholding Certificate.
 
     Checks:
       1. ID Document validity (expiry, format, confidence)
-      2. Land Document existence & landholder name presence
-      3. Cross-document Name Match (borrower vs landholder)
+      2. Land Certificate rules (landholder name, woreda, issue date)
+      3. Cross-document Name Match (borrower vs any registered landholder)
     """
-    # 1. Single document ID check
     id_result = verify_national_id(id_document, min_confidence=min_confidence)
-
-    # 2. Land document check (ensure landholder name exists)
-    land_rules: List[RuleResult] = []
-    if not land_document.name or not land_document.name.full_name:
-        land_rules.append(
-            RuleResult(
-                rule_name="landholder_name_present",
-                status=VerificationStatus.FAILED,
-                message="Registered landholder name is missing from Land Certificate",
-                found_value=None,
-            )
-        )
-    else:
-        land_rules.append(
-            RuleResult(
-                rule_name="landholder_name_present",
-                status=VerificationStatus.PASSED,
-                message="Registered landholder name found on Land Certificate",
-                found_value=land_document.name.full_name,
-            )
-        )
-
-    land_status = (
-        VerificationStatus.FAILED
-        if any(r.status == VerificationStatus.FAILED for r in land_rules)
-        else VerificationStatus.PASSED
+    land_result = verify_land_certificate(
+        land_document, min_confidence=min_confidence, today=today
     )
-    land_result = VerificationResult(
-        status=land_status,
-        rule_results=land_rules,
-        document_type="land_certificate",
-        summary=f"Land Certificate verification {land_status.value.upper()}",
+    name_match_result = _match_any_holder(
+        id_document, land_document, name_pass_threshold
     )
 
-    # 3. Cross-document name match
-    name_match_result = match_names(
-        id_name=id_document.name if id_document.name else "",
-        land_name=land_document.name if land_document.name else "",
-        pass_threshold=name_pass_threshold,
+    overall_status = max(
+        (name_match_result.status, id_result.status, land_result.status),
+        key=lambda s: _STATUS_RANK[s],
     )
-
-    # 4. Joint Status Decision
-    # If name fails or ID fails -> overall FAILED
-    if name_match_result.status == VerificationStatus.FAILED or id_result.status == VerificationStatus.FAILED or land_status == VerificationStatus.FAILED:
-        overall_status = VerificationStatus.FAILED
-    elif name_match_result.status == VerificationStatus.NEEDS_REVIEW or id_result.status == VerificationStatus.NEEDS_REVIEW:
-        overall_status = VerificationStatus.NEEDS_REVIEW
-    else:
-        overall_status = VerificationStatus.PASSED
 
     summary = (
         f"Loan Collateral Verification {overall_status.value.upper()}: "
         f"{name_match_result.message}. "
-        f"ID Status: {id_result.status.value.upper()}."
+        f"ID Status: {id_result.status.value.upper()}. "
+        f"Land Status: {land_result.status.value.upper()}."
     )
 
     return CrossDocumentVerificationResult(

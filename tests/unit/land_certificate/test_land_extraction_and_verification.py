@@ -84,6 +84,7 @@ def test_extract_oromo_map_certificate():
     doc = extract_land_certificate(OROMO_MAP_CERTIFICATE, Language.AFAAN_OROMO)
 
     assert doc.name.full_name == "NAGGASAAL LAMMAA SAADHAAOHA"
+    assert [h.full_name for h in doc.additional_names] == ["ASHEETI WARQUU ABBABAA"]
     assert doc.raw_fields["region"].value == "Oromiyaa"
     assert doc.raw_fields["woreda"].value == "Lumee"
     assert doc.raw_fields["area"].value == "0.71"
