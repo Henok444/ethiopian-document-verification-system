@@ -1,36 +1,32 @@
-from fastapi import APIRouter, Depends, File, UploadFile
-from app.api.schemas.verification import (
-    VerificationResponse,
-    BatchVerificationResponse,
-)
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, UploadFile
+
+from app.api.schemas.verification import LoanVerificationResponse
 from app.api.services.verification_service import VerificationService
+from src.ocr_for_land_certificate_document import Language
 
 router = APIRouter()
 
 
 @router.post(
-    "/verify",
-    response_model=VerificationResponse,
-    summary="Verify single identity document",
-    description="Accepts a JSON verification rules configuration and a document image.",
+    "/verify/loan",
+    response_model=LoanVerificationResponse,
+    summary="Verify a loan collateral application",
+    description=(
+        "Reads the borrower's ID card and land certificate, verifies each, and "
+        "checks that the borrower is a registered landholder."
+    ),
 )
-async def verify_single_document(
-    json_file: UploadFile = File(..., description="JSON file containing extraction and rule configs"),
-    image_file: UploadFile = File(..., description="Document image to verify (PNG, JPEG)"),
-    service: VerificationService = Depends(),
-) -> VerificationResponse:
-    return await service.verify_single(json_file=json_file, image_file=image_file)
-
-
-@router.post(
-    "/verify_batch",
-    response_model=BatchVerificationResponse,
-    summary="Verify multiple identity documents in batch",
-    description="Accepts a JSON verification rules configuration and a list of document images.",
-)
-async def verify_batch_documents(
-    json_file: UploadFile = File(..., description="JSON file containing extraction and rule configs"),
-    image_files: list[UploadFile] = File(..., description="List of document images to verify"),
-    service: VerificationService = Depends(),
-) -> BatchVerificationResponse:
-    return await service.verify_batch(json_file=json_file, image_files=image_files)
+async def verify_loan(
+    id_image: Annotated[UploadFile, File(description="Borrower's ID card (PNG, JPEG)")],
+    land_image: Annotated[UploadFile, File(description="Land certificate (PNG, JPEG)")],
+    land_language: Annotated[
+        Language, Form(description="Language the land certificate is written in")
+    ],
+    service: Annotated[VerificationService, Depends()],
+    woreda: Annotated[
+        str | None, Form(description="Woreda stated on the application")
+    ] = None,
+) -> LoanVerificationResponse:
+    return await service.verify_loan(id_image, land_image, land_language, woreda)
