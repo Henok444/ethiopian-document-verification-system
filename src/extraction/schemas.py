@@ -43,6 +43,7 @@ class ExtractedDocument:
     name: Optional[NameField] = None
     date_of_birth: Optional[DateField] = None
     date_of_expiry: Optional[DateField] = None
+    date_of_issue: Optional[DateField] = None
     id_number: Optional[IDField] = None
     sex: Optional[GenderField] = None
     raw_fields: Dict[str, Any] = field(default_factory=dict)
