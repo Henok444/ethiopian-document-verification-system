@@ -14,16 +14,17 @@ AMHARIC_FIELDS = (
         max_words=3,
     ),
     FieldSpec("region", ("ክልል",), max_words=2),
-    FieldSpec("zone", ("ዞን",), max_words=2),
     FieldSpec("woreda", ("ወረዳ",), max_words=2),
-    FieldSpec("kebele", ("ቀበሌ",), max_words=2),
     FieldSpec(
         "parcel_id",
         ("የማሳ መለያ ቁጥር", "የይዞታ መለያ ቁጥር"),
         value_pattern=PARCEL_ID_PATTERN,
+        latin_value=True,
     ),
-    FieldSpec("area", ("የማሳ ስፋት", "ስፋት"), value_pattern=AREA_PATTERN),
-    FieldSpec("issue_date", ("የተሰጠበት ቀን",), value_pattern=DATE_PATTERN),
+    FieldSpec("area", ("የማሳ ስፋት", "ስፋት"), value_pattern=AREA_PATTERN, latin_value=True),
+    FieldSpec(
+        "issue_date", ("የተሰጠበት ቀን",), value_pattern=DATE_PATTERN, latin_value=True
+    ),
 )
 
 AFAAN_OROMO_FIELDS = (
@@ -33,9 +34,7 @@ AFAAN_OROMO_FIELDS = (
         max_words=3,
     ),
     FieldSpec("region", ("Naannoo",), max_words=2),
-    FieldSpec("zone", ("Godina",), max_words=2),
     FieldSpec("woreda", ("Aanaa",), max_words=2),
-    FieldSpec("kebele", ("Ganda",), max_words=2),
     FieldSpec(
         "parcel_id",
         ("Lakkoofsa Addaa Lafaa", "Lakkoofsa Lafaa"),

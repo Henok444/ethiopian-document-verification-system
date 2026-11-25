@@ -5,8 +5,6 @@ from datetime import date
 from src.extraction.schemas import ExtractedDocument
 from src.verification.schemas import RuleResult, VerificationResult, VerificationStatus
 
-LOCATION_FIELDS = ("kebele", "woreda")
-
 
 def _name_rule(document: ExtractedDocument, min_confidence: float) -> RuleResult:
     name = document.name
@@ -40,22 +38,19 @@ def _name_rule(document: ExtractedDocument, min_confidence: float) -> RuleResult
 
 
 def _location_rule(document: ExtractedDocument, min_confidence: float) -> RuleResult:
-    found = [
-        document.raw_fields[f] for f in LOCATION_FIELDS if f in document.raw_fields
-    ]
-    if not found:
+    woreda = document.raw_fields.get("woreda")
+    if woreda is None:
         return RuleResult(
             "land_location",
             VerificationStatus.NEEDS_REVIEW,
-            "Neither kebele nor woreda was found on the land certificate",
+            "Woreda was not found on the land certificate",
         )
-    best = max(found, key=lambda f: f.confidence)
-    value = f"{best.name}: {best.value}"
-    if best.confidence < min_confidence:
+    value = f"woreda: {woreda.value}"
+    if woreda.confidence < min_confidence:
         return RuleResult(
             "land_location",
             VerificationStatus.NEEDS_REVIEW,
-            f"Location confidence {best.confidence:.2f} is below "
+            f"Woreda confidence {woreda.confidence:.2f} is below "
             f"minimum {min_confidence:.2f}",
             value,
         )

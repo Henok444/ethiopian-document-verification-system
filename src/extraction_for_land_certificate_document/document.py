@@ -1,5 +1,7 @@
 """Assemble an ExtractedDocument from land certificate OCR lines."""
 
+from collections.abc import Callable
+
 from src.extraction.schemas import ExtractedDocument, NameField
 from src.extraction_for_land_certificate_document.ethiopian_date import (
     parse_ethiopian_date,
@@ -24,9 +26,12 @@ def _to_name(field: FoundField) -> NameField:
 
 
 def extract_land_certificate(
-    lines: list[OCRLine], language: Language
+    lines: list[OCRLine],
+    language: Language,
+    reread_latin: Callable[[OCRLine], OCRLine] | None = None,
 ) -> ExtractedDocument:
-    found = find_fields(lines, LAND_CERTIFICATE_FIELDS[language])
+    """Pass LandCertificateOCR.reread_latin so digit/code values are read in English."""
+    found = find_fields(lines, LAND_CERTIFICATE_FIELDS[language], reread_latin)
     name = found.get("landholder_name")
     issue = found.get("issue_date")
     return ExtractedDocument(

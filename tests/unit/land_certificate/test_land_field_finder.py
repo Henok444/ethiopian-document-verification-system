@@ -41,9 +41,60 @@ def test_value_on_line_below():
 
 
 def test_label_matches_despite_ocr_errors():
-    found = find_fields([line("የባለ ይዞታዉ ስም፡ ሰጠኝ ዋለ", (0, 0, 300, 30))], (NAME,))
+    found = find_fields([line("የባለ ይዞታው ሥም፡ ሰጠኝ ዋለ", (0, 0, 300, 30))], (NAME,))
     assert found["name"].value == "ሰጠኝ ዋለ"
     assert 80 <= found["name"].label_score < 100
+
+
+def test_label_match_ignores_vowel_order():
+    region = FieldSpec("region", ("ክልል",), max_words=2)
+    found = find_fields([line("ከልል፡ አማራ", (0, 0, 200, 30))], (region,))
+    assert found["region"].value == "አማራ"
+    assert found["region"].label_score == 100
+
+
+def test_value_too_far_to_the_right_is_ignored():
+    lines = [
+        line("ወረዳ፡", (0, 0, 100, 30)),
+        line("በመጪው ዓለም", (300, 2, 400, 28)),
+    ]
+    assert find_fields(lines, (WOREDA,)) == {}
+
+
+LATIN_AREA = FieldSpec(
+    "area", ("የማሳ ስፋት",), value_pattern=r"\d+(?:[.,]\d+)?", latin_value=True
+)
+
+
+def test_latin_value_is_read_from_english_reread():
+    lines = [
+        line("የማሳ ስፋት (ሄ/ር)፡", (0, 0, 120, 30)),
+        line("ዐብሃም", (150, 0, 220, 30), confidence=0.4),
+    ]
+
+    def reread(ln):
+        return line("0.4149" if ln.text == "ዐብሃም" else "", ln.bbox, confidence=0.9)
+
+    found = find_fields(lines, (LATIN_AREA,), reread_latin=reread)
+    assert found["area"].value == "0.4149"
+    assert found["area"].confidence == pytest.approx(0.9)
+
+
+def test_latin_value_falls_back_to_original_text():
+    date_spec = FieldSpec(
+        "date", ("የተሰጠበት ቀን",), value_pattern=r"\d{1,2} \S+ \d{4}", latin_value=True
+    )
+    found = find_fields(
+        [line("የተሰጠበት ቀን፡ 9 ጥር 2016", (0, 0, 300, 30))],
+        (date_spec,),
+        reread_latin=lambda ln: line("garbled", ln.bbox),
+    )
+    assert found["date"].value == "9 ጥር 2016"
+
+
+def test_latin_value_without_reread_uses_original_text():
+    lines = [line("የማሳ ስፋት፡ 0.25", (0, 0, 200, 30))]
+    assert find_fields(lines, (LATIN_AREA,))["area"].value == "0.25"
 
 
 def test_max_words_trims_trailing_text_and_splits_on_ethiopic_wordspace():

@@ -1,6 +1,7 @@
 """Find named fields among unlabeled OCR lines by fuzzy-matching their labels."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from rapidfuzz import fuzz
@@ -9,6 +10,8 @@ from src.ocr_for_land_certificate_document.reader import OCRLine
 
 LABEL_MATCH_THRESHOLD = 80
 MIN_VALUE_CHARS = 2
+MAX_RIGHT_GAP_IN_LINE_HEIGHTS = 4
+_ETHIOPIC_SYLLABLES = range(0x1200, 0x135B)
 _IGNORED = set("፡።፣፤፥፦፧:;/\\.,-_()'\"’")
 _LEADING_SEPARATORS = " \t፡።፣፤፥፦:;/\\-.,_"
 _WORD_SPLIT = re.compile(r"[\s፡]+")
@@ -20,6 +23,7 @@ class FieldSpec:
     labels: tuple[str, ...]
     value_pattern: str | None = None  # only the regex match is kept as the value
     max_words: int | None = None
+    latin_value: bool = False  # value is Latin/digits even on an Amharic certificate
 
 
 @dataclass
@@ -31,13 +35,21 @@ class FoundField:
     line_index: int
 
 
+def _base_consonant(c: str) -> str:
+    """Map a Ge'ez syllable to its first-order form (each consonant has 8 slots)."""
+    cp = ord(c)
+    if cp in _ETHIOPIC_SYLLABLES:
+        return chr(0x1200 + (cp - 0x1200) // 8 * 8)
+    return c.lower()
+
+
 def _normalize(text: str) -> tuple[str, list[int]]:
-    """Lowercase and drop spaces/punctuation, keeping each char's original index."""
+    """Drop spaces/punctuation and vowel marks, keeping each char's original index."""
     chars, index = [], []
     for i, c in enumerate(text):
         if c.isspace() or c in _IGNORED:
             continue
-        chars.append(c.lower())
+        chars.append(_base_consonant(c))
         index.append(i)
     return "".join(chars), index
 
@@ -68,10 +80,13 @@ def _clean_value(text: str, spec: FieldSpec) -> str | None:
 
 def _right_of(lines: list[OCRLine], i: int) -> int | None:
     x1, y1, x2, y2 = lines[i].bbox
+    max_gap = MAX_RIGHT_GAP_IN_LINE_HEIGHTS * (y2 - y1)
     candidates = [
         j
         for j, ln in enumerate(lines)
-        if j != i and y1 <= (ln.bbox[1] + ln.bbox[3]) / 2 <= y2 and ln.bbox[0] >= x2 - 5
+        if j != i
+        and y1 <= (ln.bbox[1] + ln.bbox[3]) / 2 <= y2
+        and x2 - 5 <= ln.bbox[0] <= x2 + max_gap
     ]
     return min(candidates, key=lambda j: lines[j].bbox[0], default=None)
 
@@ -90,7 +105,11 @@ def _below(lines: list[OCRLine], i: int) -> int | None:
     return min(candidates, key=lambda j: lines[j].bbox[1], default=None)
 
 
-def _find(lines: list[OCRLine], spec: FieldSpec) -> FoundField | None:
+def _find(
+    lines: list[OCRLine],
+    spec: FieldSpec,
+    latin_line: Callable[[int], OCRLine] | None,
+) -> FoundField | None:
     scored = []
     for i, line in enumerate(lines):
         best = max(
@@ -99,30 +118,46 @@ def _find(lines: list[OCRLine], spec: FieldSpec) -> FoundField | None:
         if best[0] >= LABEL_MATCH_THRESHOLD:
             scored.append((best[0], i, best[1]))
 
+    reread = spec.latin_value and latin_line is not None
     for score, i, label_end in sorted(scored, reverse=True):
-        options = [(i, lines[i].text[label_end:])]
-        for j in (_right_of(lines, i), _below(lines, i)):
-            if j is not None:
-                options.append((j, lines[j].text))
-        for j, text in options:
-            value = _clean_value(text, spec)
-            if value:
-                return FoundField(
-                    name=spec.name,
-                    value=value,
-                    confidence=lines[j].confidence * score / 100,
-                    label_score=score,
-                    line_index=j,
-                )
+        options = [(i, label_end)] + [
+            (j, 0) for j in (_right_of(lines, i), _below(lines, i)) if j is not None
+        ]
+        for j, start in options:
+            readings = [(lines[j], start)]
+            if reread:
+                # The re-read text no longer lines up with label_end, so the value
+                # pattern searches the whole line.
+                readings.insert(0, (latin_line(j), 0))
+            for line, offset in readings:
+                value = _clean_value(line.text[offset:], spec)
+                if value:
+                    return FoundField(
+                        name=spec.name,
+                        value=value,
+                        confidence=line.confidence * score / 100,
+                        label_score=score,
+                        line_index=j,
+                    )
     return None
 
 
 def find_fields(
-    lines: list[OCRLine], specs: tuple[FieldSpec, ...]
+    lines: list[OCRLine],
+    specs: tuple[FieldSpec, ...],
+    reread_latin: Callable[[OCRLine], OCRLine] | None = None,
 ) -> dict[str, FoundField]:
+    """Find each spec's value; latin_value specs use reread_latin when given."""
+    cache: dict[int, OCRLine] = {}
+
+    def latin_line(j: int) -> OCRLine:
+        if j not in cache:
+            cache[j] = reread_latin(lines[j])
+        return cache[j]
+
     found = {}
     for spec in specs:
-        field = _find(lines, spec)
+        field = _find(lines, spec, latin_line if reread_latin else None)
         if field is not None:
             found[spec.name] = field
     return found

@@ -50,9 +50,9 @@ def test_extract_amharic_certificate():
     assert doc.name.father_name == "ዋለ"
     assert doc.name.grandfather_name == "ታደሰ"
     assert doc.raw_fields["region"].value == "አማራ"
-    assert doc.raw_fields["zone"].value == "ደቡብ ጎንደር"
     assert doc.raw_fields["woreda"].value == "ፎገራ"
-    assert doc.raw_fields["kebele"].value == "አቢካስት"
+    assert "zone" not in doc.raw_fields
+    assert "kebele" not in doc.raw_fields
     assert doc.raw_fields["parcel_id"].value == "AM/CC/49/29/1308/4"
     assert doc.raw_fields["area"].value == "0.4149"
     assert doc.date_of_issue.ethiopian_date == "09/04/2011"
@@ -64,9 +64,7 @@ def test_extract_afaan_oromo_certificate():
 
     assert doc.name.full_name == "Caalaa Bultum Gammachuu"
     assert doc.raw_fields["region"].value == "Oromiyaa"
-    assert doc.raw_fields["zone"].value == "Arsii Lixaa"
     assert doc.raw_fields["woreda"].value == "Shaashamannee"
-    assert doc.raw_fields["kebele"].value == "Kuyyera"
     assert doc.raw_fields["area"].value == "0.75"
     assert doc.date_of_issue.ethiopian_date == "12/03/2015"
 

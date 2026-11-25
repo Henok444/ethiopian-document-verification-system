@@ -1,7 +1,9 @@
 """Read land certificate lines with one recognizer chosen by the document's language."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
+
+import numpy as np
 
 from src.cv_for_land_certificate_document.line_detector import TextLine
 from src.ocr.base import BaseOCR
@@ -30,6 +32,7 @@ class OCRLine:
     text: str
     confidence: float
     bbox: tuple[int, int, int, int]
+    crop: np.ndarray | None = field(default=None, repr=False, compare=False)
 
 
 def is_plausible_length(text: str, width: int, height: int) -> bool:
@@ -53,6 +56,23 @@ class LandCertificateOCR:
             text = ocr.text.strip()
             if text and is_plausible_length(text, w, h):
                 result.append(
-                    OCRLine(text=text, confidence=ocr.confidence, bbox=line.bbox)
+                    OCRLine(
+                        text=text,
+                        confidence=ocr.confidence,
+                        bbox=line.bbox,
+                        crop=line.crop,
+                    )
                 )
         return result
+
+    def reread_latin(self, line: OCRLine) -> OCRLine:
+        """Re-read a line with the English recognizer, e.g. for digits and codes."""
+        if line.crop is None:
+            return line
+        ocr = self.engine.recognize(line.crop, lang="eng", psm=7)
+        return OCRLine(
+            text=ocr.text.strip(),
+            confidence=ocr.confidence,
+            bbox=line.bbox,
+            crop=line.crop,
+        )
