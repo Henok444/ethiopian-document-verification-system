@@ -7,6 +7,11 @@ from pathlib import Path
 
 from src.extraction.schemas import ExtractedDocument
 from src.verification.schemas import RuleResult, VerificationResult, VerificationStatus
+from src.verification_for_land_certificate_document import woredas
+from src.verification_for_land_certificate_document.woredas import (
+    load_woredas,
+    match_woreda,
+)
 
 
 def _name_rule(document: ExtractedDocument, min_confidence: float) -> RuleResult:
@@ -51,8 +56,26 @@ def _location_rule(document: ExtractedDocument, min_confidence: float) -> RuleRe
             f"minimum {min_confidence:.2f}",
             value,
         )
+    known = load_woredas(woredas.WOREDA_LIST)
+    if not known:
+        return RuleResult(
+            "land_location", VerificationStatus.PASSED, "Land location found", value
+        )
+    match = match_woreda(woreda.value, known)
+    if match is None:
+        return RuleResult(
+            "land_location",
+            VerificationStatus.NEEDS_REVIEW,
+            f"'{woreda.value}' is not a known woreda",
+            value,
+        )
+    known_woreda, score = match
     return RuleResult(
-        "land_location", VerificationStatus.PASSED, "Land location found", value
+        "land_location",
+        VerificationStatus.PASSED,
+        f"Known woreda (match {score:.0f}%)",
+        f"woreda: {woreda.value} = {known_woreda.name}, "
+        f"{known_woreda.zone}, {known_woreda.region}",
     )
 
 
