@@ -92,6 +92,61 @@ def test_latin_value_falls_back_to_original_text():
     assert found["date"].value == "9 ጥር 2016"
 
 
+def test_label_found_in_second_reading_when_first_is_garbled():
+    lines = [
+        OCRLine("የእነማህየ፡ቃገር", 0.9, (0, 0, 120, 30), alt_text="የማሳ ስፋት (ሄ/ር)፡"),
+        line("0.4149", (150, 0, 220, 30)),
+    ]
+    found = find_fields(lines, (AREA,))
+    assert found["area"].value == "0.4149"
+    assert found["area"].label_score == 100
+
+
+def test_same_line_value_comes_from_the_reading_that_matched_the_label():
+    lines = [OCRLine("ውጪኡ፡ ፎገራ", 0.9, (0, 0, 200, 30), alt_text="ወረዳ፡ ፎገራ")]
+    assert find_fields(lines, (WOREDA,))["woreda"].value == "ፎገራ"
+
+
+def test_weak_label_match_is_ignored_when_spec_requires_a_strong_one():
+    strict_area = FieldSpec(
+        "area", ("የማሳ ስፋት",), value_pattern=r"\d+", min_label_score=90
+    )
+    lines = [line("የማ ፋት 40", (0, 0, 200, 30))]  # label score 80
+    assert find_fields(lines, (AREA,))["area"].value == "40"
+    assert find_fields(lines, (strict_area,)) == {}
+
+
+PARCEL = FieldSpec(
+    "parcel_id",
+    ("የማሳ መለያ ቁጥር",),
+    value_pattern=r"[A-Za-z0-9][A-Za-z0-9/\-]{2,}",
+    latin_value=True,
+    fallback_pattern=r"\b[A-Z]{2}(?:/[A-Z0-9]+){3,}\b",
+)
+
+
+def test_fallback_pattern_finds_value_without_a_label():
+    lines = [
+        line("የእነማህየ፡ቃገር", (0, 0, 120, 30)),
+        line("ለዘ፡ይህንን፡ወንጌል", (150, 0, 300, 30), confidence=0.4),
+    ]
+
+    def reread(ln):
+        text = "AM/CC/49/29/1308/4" if ln.text.startswith("ለዘ") else "em ome"
+        return line(text, ln.bbox, confidence=0.85)
+
+    found = find_fields(lines, (PARCEL,), reread_latin=reread)
+    assert found["parcel_id"].value == "AM/CC/49/29/1308/4"
+    assert found["parcel_id"].label_score == 0
+    assert found["parcel_id"].line_index == 1
+    assert found["parcel_id"].confidence == pytest.approx(0.85)
+
+
+def test_fallback_pattern_ignores_short_codes():
+    lines = [line("1326480", (0, 0, 120, 30)), line("60 ሜትር", (0, 40, 120, 70))]
+    assert find_fields(lines, (PARCEL,), reread_latin=lambda ln: ln) == {}
+
+
 def test_latin_value_without_reread_uses_original_text():
     lines = [line("የማሳ ስፋት፡ 0.25", (0, 0, 200, 30))]
     assert find_fields(lines, (LATIN_AREA,))["area"].value == "0.25"

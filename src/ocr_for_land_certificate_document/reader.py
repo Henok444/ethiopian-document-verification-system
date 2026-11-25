@@ -8,6 +8,7 @@ import numpy as np
 from src.cv_for_land_certificate_document.line_detector import TextLine
 from src.ocr.base import BaseOCR
 from src.ocr.ensemble import EnsembleOCR
+from src.ocr.tesseract_backend import TesseractOCR
 
 # Real lines measured at most ~8 characters per unit of crop aspect (width/height);
 # Surya's invented sentences on blank or noisy crops measured 11.7 and above.
@@ -33,6 +34,7 @@ class OCRLine:
     confidence: float
     bbox: tuple[int, int, int, int]
     crop: np.ndarray | None = field(default=None, repr=False, compare=False)
+    alt_text: str = ""  # second reading, used only to find labels Surya garbles
 
 
 def is_plausible_length(text: str, width: int, height: int) -> bool:
@@ -41,8 +43,11 @@ def is_plausible_length(text: str, width: int, height: int) -> bool:
 
 
 class LandCertificateOCR:
-    def __init__(self, engine: BaseOCR | None = None):
+    def __init__(
+        self, engine: BaseOCR | None = None, label_engine: BaseOCR | None = None
+    ):
         self.engine = engine or EnsembleOCR()
+        self.label_engine = label_engine or TesseractOCR()
 
     def read(self, lines: list[TextLine], language: Language) -> list[OCRLine]:
         """Recognize every line; drop empty, too-small, and invented-text lines."""
@@ -54,15 +59,21 @@ class LandCertificateOCR:
                 continue
             ocr = self.engine.recognize(line.crop, lang=lang, psm=7)
             text = ocr.text.strip()
-            if text and is_plausible_length(text, w, h):
-                result.append(
-                    OCRLine(
-                        text=text,
-                        confidence=ocr.confidence,
-                        bbox=line.bbox,
-                        crop=line.crop,
-                    )
+            if not text or not is_plausible_length(text, w, h):
+                continue
+            alt_text = ""
+            if language == Language.AMHARIC:
+                alt = self.label_engine.recognize(line.crop, lang="amh", psm=7)
+                alt_text = alt.text.strip()
+            result.append(
+                OCRLine(
+                    text=text,
+                    confidence=ocr.confidence,
+                    bbox=line.bbox,
+                    crop=line.crop,
+                    alt_text=alt_text,
                 )
+            )
         return result
 
     def reread_latin(self, line: OCRLine) -> OCRLine:

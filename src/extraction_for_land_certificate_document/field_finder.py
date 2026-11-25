@@ -24,6 +24,8 @@ class FieldSpec:
     value_pattern: str | None = None  # only the regex match is kept as the value
     max_words: int | None = None
     latin_value: bool = False  # value is Latin/digits even on an Amharic certificate
+    min_label_score: float = LABEL_MATCH_THRESHOLD
+    fallback_pattern: str | None = None  # searched on every line if no label is found
 
 
 @dataclass
@@ -112,33 +114,55 @@ def _find(
 ) -> FoundField | None:
     scored = []
     for i, line in enumerate(lines):
-        best = max(
-            (_match_label(label, line.text) for label in spec.labels), default=(0, 0)
+        score, end, text = max(
+            (
+                (*_match_label(label, text), text)
+                for label in spec.labels
+                for text in (line.text, line.alt_text)
+                if text
+            ),
+            default=(0, 0, ""),
         )
-        if best[0] >= LABEL_MATCH_THRESHOLD:
-            scored.append((best[0], i, best[1]))
+        if score >= spec.min_label_score:
+            scored.append((score, i, end, text))
 
     reread = spec.latin_value and latin_line is not None
-    for score, i, label_end in sorted(scored, reverse=True):
-        options = [(i, label_end)] + [
-            (j, 0) for j in (_right_of(lines, i), _below(lines, i)) if j is not None
+    for score, i, label_end, label_text in sorted(scored, reverse=True):
+        options = [(i, label_text, label_end)] + [
+            (j, lines[j].text, 0)
+            for j in (_right_of(lines, i), _below(lines, i))
+            if j is not None
         ]
-        for j, start in options:
-            readings = [(lines[j], start)]
+        for j, text, start in options:
+            readings = [(text[start:], lines[j].confidence)]
             if reread:
                 # The re-read text no longer lines up with label_end, so the value
                 # pattern searches the whole line.
-                readings.insert(0, (latin_line(j), 0))
-            for line, offset in readings:
-                value = _clean_value(line.text[offset:], spec)
+                latin = latin_line(j)
+                readings.insert(0, (latin.text, latin.confidence))
+            for reading, confidence in readings:
+                value = _clean_value(reading, spec)
                 if value:
                     return FoundField(
                         name=spec.name,
                         value=value,
-                        confidence=line.confidence * score / 100,
+                        confidence=confidence * score / 100,
                         label_score=score,
                         line_index=j,
                     )
+
+    if spec.fallback_pattern:
+        for j, line in enumerate(lines):
+            line = latin_line(j) if reread else line
+            match = re.search(spec.fallback_pattern, line.text)
+            if match:
+                return FoundField(
+                    name=spec.name,
+                    value=match[0],
+                    confidence=line.confidence,
+                    label_score=0.0,
+                    line_index=j,
+                )
     return None
 
 

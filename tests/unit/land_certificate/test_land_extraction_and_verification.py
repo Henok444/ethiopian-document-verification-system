@@ -141,27 +141,33 @@ def text_line(width, height):
     )
 
 
+def reader(text, label_text="ቀበሌ"):
+    return LandCertificateOCR(FakeEngine(text), label_engine=FakeEngine(label_text))
+
+
 def test_reader_routes_language_to_engine():
     engine = FakeEngine("ሰጠኝ ዋለ")
-    LandCertificateOCR(engine).read([text_line(200, 30)], Language.AMHARIC)
-    LandCertificateOCR(engine).read([text_line(200, 30)], Language.AFAAN_OROMO)
+    labels = FakeEngine("ስም")
+    LandCertificateOCR(engine, labels).read([text_line(200, 30)], Language.AMHARIC)
+    LandCertificateOCR(engine, labels).read([text_line(200, 30)], Language.AFAAN_OROMO)
     assert engine.langs == ["amh", "eng"]
+
+
+def test_reader_adds_second_reading_for_amharic_only():
+    amharic = reader("ሰጠኝ ዋለ", "ሰጠኝ ዋለ!").read([text_line(200, 30)], Language.AMHARIC)
+    oromo = reader("Caalaa", "x").read([text_line(200, 30)], Language.AFAAN_OROMO)
+    assert amharic[0].alt_text == "ሰጠኝ ዋለ!"
+    assert oromo[0].alt_text == ""
 
 
 def test_reader_drops_invented_text_on_small_crops():
     sentence = "በተጨማሪ የሙስሊሙ ማህበረሰብ እያነሳ ያለውን ፍትሃዊ የመብት ጥያቄ"
-    result = LandCertificateOCR(FakeEngine(sentence)).read(
+    result = reader(sentence).read(
         [text_line(22, 20), text_line(600, 30)], Language.AMHARIC
     )
     assert [ln.bbox for ln in result] == [(0, 0, 600, 30)]
 
 
 def test_reader_drops_empty_and_tiny_lines():
-    result = LandCertificateOCR(FakeEngine("")).read(
-        [text_line(200, 30)], Language.AMHARIC
-    )
-    assert result == []
-    result = LandCertificateOCR(FakeEngine("ሰጠኝ")).read(
-        [text_line(5, 5)], Language.AMHARIC
-    )
-    assert result == []
+    assert reader("").read([text_line(200, 30)], Language.AMHARIC) == []
+    assert reader("ሰጠኝ").read([text_line(5, 5)], Language.AMHARIC) == []
