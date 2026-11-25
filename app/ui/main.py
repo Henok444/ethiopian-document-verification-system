@@ -6,10 +6,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import streamlit as st
-from app.ui.components.rule_builder import render_rule_builder
-from app.ui.components.result_card import render_document_result, render_batch_results
-from app.ui.services.api_client import VerificationAPIClient, APIClientError
+import streamlit as st  # noqa: E402
+
+from app.ui.components.result_card import render_loan_result  # noqa: E402
+from app.ui.services.api_client import (  # noqa: E402
+    APIClientError,
+    VerificationAPIClient,
+)
+
+LANGUAGES = {"Amharic": "amharic", "Afaan Oromo": "afaan_oromo"}
 
 st.set_page_config(
     page_title="Ethiopian Document Verification",
@@ -17,90 +22,62 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("🇪🇹 Ethiopian Document Verification System")
-st.caption("Verify Ethiopian national IDs and identity documents using OCR and configurable rules.")
+st.title("🇪🇹 Loan Collateral Verification")
+st.caption(
+    "Upload the borrower's ID card and land certificate. Both are read with OCR, "
+    "verified, and the borrower is checked against the registered landholder(s)."
+)
 
 client = VerificationAPIClient()
 
-# Mode selection
-mode = st.radio(
-    "Verification Mode",
-    options=["Single Document", "Batch Verification"],
-    horizontal=True,
-)
-
-st.divider()
-
-# Step 1 & 2: Build or Load Rules
-config_data = render_rule_builder()
-
-st.divider()
-
-# Step 3: Upload and Run Verification
-if mode == "Single Document":
-    st.subheader("4. Upload & Verify Document")
-    image_file = st.file_uploader(
-        "Upload identity document image",
-        type=["png", "jpg", "jpeg"],
-        key="single_image_uploader",
+id_col, land_col = st.columns(2)
+with id_col:
+    st.subheader("ID card")
+    id_file = st.file_uploader("ID card image", type=["png", "jpg", "jpeg"])
+    id_language_label = st.selectbox("ID card language", list(LANGUAGES))
+    use_id_template = st.toggle(
+        "Use Fayda template for the ID",
+        value=False,
+        help="Crop fixed field boxes (Fayda National ID) instead of reading lines.",
     )
+    if id_file:
+        st.image(id_file.getvalue(), use_container_width=True)
 
-    if st.button("Verify Document", type="primary"):
-        if not image_file:
-            st.error("Please upload an image file before verifying.")
-        elif not config_data.get("document_type"):
-            st.error("Document type is required in the configuration.")
-        else:
-            with st.spinner("Processing OCR extraction and checking rules..."):
-                try:
-                    result = client.verify_single(
-                        config_dict=config_data,
-                        image_name=image_file.name,
-                        image_bytes=image_file.getvalue(),
-                        image_type=image_file.type,
-                    )
-                    st.session_state["single_result"] = result
-                    st.session_state["single_image_bytes"] = image_file.getvalue()
-                except APIClientError as err:
-                    st.error(str(err))
+with land_col:
+    st.subheader("Land certificate")
+    land_file = st.file_uploader("Land certificate image", type=["png", "jpg", "jpeg"])
+    land_language_label = st.selectbox("Land certificate language", list(LANGUAGES))
+    if land_file:
+        st.image(land_file.getvalue(), use_container_width=True)
 
-    if "single_result" in st.session_state:
-        st.divider()
-        st.subheader("Verification Results")
-        render_document_result(
-            st.session_state["single_result"],
-            image_bytes=st.session_state.get("single_image_bytes"),
-        )
+woreda = st.text_input("Woreda on the application (optional)")
 
-else:
-    st.subheader("4. Upload & Verify Multiple Documents (Batch)")
-    image_files = st.file_uploader(
-        "Upload multiple document images",
-        type=["png", "jpg", "jpeg"],
-        accept_multiple_files=True,
-        key="batch_image_uploader",
-    )
+if st.button("Verify", type="primary"):
+    if not id_file or not land_file:
+        st.error("Upload both the ID card and the land certificate.")
+    else:
+        with st.spinner("Reading both documents (can take minutes)..."):
+            try:
+                st.session_state["loan_result"] = client.verify_loan(
+                    id_image=(
+                        id_file.name,
+                        id_file.getvalue(),
+                        id_file.type or "image/png",
+                    ),
+                    land_image=(
+                        land_file.name,
+                        land_file.getvalue(),
+                        land_file.type or "image/png",
+                    ),
+                    land_language=LANGUAGES[land_language_label],
+                    id_language=LANGUAGES[id_language_label],
+                    use_id_template=use_id_template,
+                    woreda=woreda.strip() or None,
+                )
+            except APIClientError as err:
+                st.session_state.pop("loan_result", None)
+                st.error(str(err))
 
-    if st.button("Verify All Documents", type="primary"):
-        if not image_files:
-            st.error("Please upload at least one image file before verifying.")
-        elif not config_data.get("document_type"):
-            st.error("Document type is required in the configuration.")
-        else:
-            with st.spinner(f"Verifying {len(image_files)} documents in batch..."):
-                try:
-                    batch_res = client.verify_batch(
-                        config_dict=config_data,
-                        image_files=image_files,
-                    )
-                    st.session_state["batch_result"] = batch_res
-                    st.session_state["batch_files"] = image_files
-                except APIClientError as err:
-                    st.error(str(err))
-
-    if "batch_result" in st.session_state:
-        st.divider()
-        render_batch_results(
-            st.session_state["batch_result"],
-            image_files=st.session_state.get("batch_files", []),
-        )
+if "loan_result" in st.session_state:
+    st.divider()
+    render_loan_result(st.session_state["loan_result"])
