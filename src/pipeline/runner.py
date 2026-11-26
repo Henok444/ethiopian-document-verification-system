@@ -19,9 +19,10 @@ from src.extraction.extract import (
 from src.extraction.schemas import FieldValue
 from src.ocr.engines import (
     is_geez,
-    label_recognizer,
+    label_recognizers,
     latin_recognizer,
     recognizer,
+    script_recognizer,
 )
 from src.ocr.line_reader import read_lines, reread
 from src.pipeline.options import CropMode, DocumentOptions, RunOptions
@@ -70,7 +71,8 @@ def _auto_crop(image, document, opts, fields) -> DocumentResult:
     ocr_lines, readings = read_lines(
         lines,
         recognizer(opts.ocr_engine, opts.language),
-        label_recognizer(opts.language),
+        label_recognizers(opts.language),
+        script_recognizer(),
     )
     latin = latin_recognizer() if is_geez(opts.language) else None
     values = extract_from_lines(

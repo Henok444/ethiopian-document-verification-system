@@ -18,7 +18,7 @@ from src.extraction.parsers import (
     place_name,
 )
 from src.extraction.schemas import DateField, FieldValue
-from src.ocr.engines import Language, Recognizer
+from src.ocr.engines import Language, Recognizer, is_geez
 from src.ocr.line_reader import OCRLine
 
 FIELDS = {
@@ -144,7 +144,9 @@ def extract_from_lines(
     """Find each field's printed label and read the value next to or below it."""
     all_specs = label_specs(document, language)
     specs = tuple(s for s in all_specs if s.name in fields)
-    found = find_fields(lines, specs, reread_latin)
+    found = find_fields(
+        lines, specs, reread_latin, "geez" if is_geez(language) else "latin"
+    )
 
     values = {}
     for field in fields:

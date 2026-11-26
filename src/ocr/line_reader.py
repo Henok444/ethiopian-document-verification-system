@@ -1,5 +1,6 @@
 """Read detected text lines with a chosen recognizer."""
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -14,6 +15,21 @@ MAX_CHARS_SLACK = 4
 MIN_LINE_HEIGHT = 8
 MIN_LINE_WIDTH = 6
 
+_ETHIOPIC = re.compile(r"[ሀ-᎟ⶀ-⷟꬀-꬯]")
+_LATIN = re.compile(r"[A-Za-z]")
+_DIGIT = re.compile(r"[0-9]")
+
+
+def script_of_text(text: str) -> str:
+    """'geez', 'latin', 'digits', or 'unknown' from the characters a reading holds."""
+    ethiopic = len(_ETHIOPIC.findall(text))
+    latin = len(_LATIN.findall(text))
+    if ethiopic and ethiopic >= latin:
+        return "geez"
+    if latin:
+        return "latin"
+    return "digits" if _DIGIT.search(text) else "unknown"
+
 
 @dataclass
 class OCRLine:
@@ -21,8 +37,11 @@ class OCRLine:
     confidence: float
     bbox: tuple[int, int, int, int]
     crop: np.ndarray | None = field(default=None, repr=False, compare=False)
-    alt_text: str = ""  # second reading, used only to find labels Surya garbles
+    # Extra readings used only to find labels (e.g. the English half of a
+    # bilingual label that Surya garbles).
+    alt_texts: tuple[str, ...] = ()
     line_id: int = -1  # index of the detected line
+    script: str = "unknown"  # geez | latin | digits | unknown
 
 
 @dataclass
@@ -34,6 +53,7 @@ class LineReading:
     text: str = ""
     confidence: float = 0.0
     alt_text: str = ""
+    script: str = ""
 
 
 def is_plausible_length(text: str, width: int, height: int) -> bool:
@@ -44,7 +64,8 @@ def is_plausible_length(text: str, width: int, height: int) -> bool:
 def read_lines(
     lines: list[TextLine],
     recognize: Recognizer,
-    label_recognize: Recognizer | None = None,
+    label_recognizers: tuple[Recognizer, ...] = (),
+    script_recognize: Recognizer | None = None,
 ) -> tuple[list[OCRLine], list[LineReading]]:
     """Recognize every line; drop empty, too-small, and invented-text lines."""
     kept, readings = [], []
@@ -56,17 +77,39 @@ def read_lines(
         ocr = recognize(line.crop)
         text = ocr.text.strip()
         if not text:
-            readings.append(LineReading(line_id, "dropped_empty", confidence=0.0))
+            readings.append(LineReading(line_id, "dropped_empty"))
             continue
         if not is_plausible_length(text, w, h):
             readings.append(
                 LineReading(line_id, "dropped_invented_text", text, ocr.confidence)
             )
             continue
-        alt_text = label_recognize(line.crop).text.strip() if label_recognize else ""
-        readings.append(LineReading(line_id, "kept", text, ocr.confidence, alt_text))
+        alt_texts = tuple(r(line.crop).text.strip() for r in label_recognizers)
+        script = (
+            script_of_text(script_recognize(line.crop).text)
+            if script_recognize
+            else "unknown"
+        )
+        readings.append(
+            LineReading(
+                line_id,
+                "kept",
+                text,
+                ocr.confidence,
+                " | ".join(t for t in alt_texts if t),
+                script,
+            )
+        )
         kept.append(
-            OCRLine(text, ocr.confidence, line.bbox, line.crop, alt_text, line_id)
+            OCRLine(
+                text,
+                ocr.confidence,
+                line.bbox,
+                line.crop,
+                alt_texts,
+                line_id,
+                script,
+            )
         )
     return kept, readings
 
@@ -77,5 +120,10 @@ def reread(line: OCRLine, recognize: Recognizer) -> OCRLine:
         return line
     ocr = recognize(line.crop)
     return OCRLine(
-        ocr.text.strip(), ocr.confidence, line.bbox, line.crop, line_id=line.line_id
+        ocr.text.strip(),
+        ocr.confidence,
+        line.bbox,
+        line.crop,
+        line_id=line.line_id,
+        script=line.script,
     )

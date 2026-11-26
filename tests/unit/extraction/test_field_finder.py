@@ -94,7 +94,7 @@ def test_latin_value_falls_back_to_original_text():
 
 def test_label_found_in_second_reading_when_first_is_garbled():
     lines = [
-        OCRLine("የእነማህየ፡ቃገር", 0.9, (0, 0, 120, 30), alt_text="የማሳ ስፋት (ሄ/ር)፡"),
+        OCRLine("የእነማህየ፡ቃገር", 0.9, (0, 0, 120, 30), alt_texts=("የማሳ ስፋት (ሄ/ር)፡",)),
         line("0.4149", (150, 0, 220, 30)),
     ]
     found = find_fields(lines, (AREA,))
@@ -103,7 +103,7 @@ def test_label_found_in_second_reading_when_first_is_garbled():
 
 
 def test_same_line_value_comes_from_the_reading_that_matched_the_label():
-    lines = [OCRLine("ውጪኡ፡ ፎገራ", 0.9, (0, 0, 200, 30), alt_text="ወረዳ፡ ፎገራ")]
+    lines = [OCRLine("ውጪኡ፡ ፎገራ", 0.9, (0, 0, 200, 30), alt_texts=("ወረዳ፡ ፎገራ",))]
     assert find_fields(lines, (WOREDA,))["woreda"].value == "ፎገራ"
 
 
@@ -214,3 +214,88 @@ def test_confidence_combines_ocr_and_label_scores():
 
 def test_missing_label_is_not_returned():
     assert find_fields([line("ቀበሌ፡ አዲስ", (0, 0, 200, 30))], (WOREDA,)) == {}
+
+
+# The Fayda card prints the label and each value in both scripts:
+#   line 4: ሙሉ ስም / First, Middle, Surname
+#   line 5: ሙከራ ሙከራ ሙከራ      (Amharic name)
+#   line 6: Test Test Test      (English name)
+FAYDA_NAME_LABEL = (
+    "First, Middle, Surname",
+    "Full Name",
+    "Given Name",
+    "Name",
+)
+
+
+def fayda_lines(label_text, alt_texts=()):
+    return [
+        OCRLine(
+            label_text, 0.9, (440, 408, 668, 428), alt_texts=alt_texts, script="geez"
+        ),
+        OCRLine("ሙከራ፡ሙከራ፡ሙከራ", 0.9, (440, 430, 622, 452), script="geez"),
+        OCRLine("Test Test Test", 0.9, (440, 454, 615, 478), script="latin"),
+    ]
+
+
+def test_english_document_skips_the_amharic_value_line():
+    spec = FieldSpec("name", FAYDA_NAME_LABEL, max_words=3)
+    lines = fayda_lines("ngp/First,MiddleSurname")
+    found = find_fields(lines, (spec,), value_script="latin")
+    assert found["name"].value == "Test Test Test"
+    assert found["name"].line_index == 2
+
+
+def test_amharic_label_found_through_its_english_half():
+    spec = FieldSpec("name", ("ስም ከነአያት", "ሙሉ ስም", *FAYDA_NAME_LABEL), max_words=3)
+    # Surya and Tesseract both garbled the short Amharic label ("ሙስ ስም", "መስሰሞ").
+    lines = fayda_lines(
+        "ሙስ፡ስም፡/ ፑ፡፲፫፡ኢተ", ("መስሰሞ / ፻1(8ህ", "aot / First, Middle, Surname")
+    )
+    found = find_fields(lines, (spec,), value_script="geez")
+    assert found["name"].value == "ሙከራ ሙከራ ሙከራ"
+    assert found["name"].line_index == 1
+
+
+def test_number_fields_ignore_the_script_filter():
+    spec = FieldSpec("id_number", ("FCN",), value_pattern=r"\d{12}", latin_value=True)
+    lines = [
+        OCRLine("FCN", 0.9, (0, 0, 60, 30), script="latin"),
+        OCRLine("285473403197", 0.9, (100, 2, 300, 28), script="digits"),
+    ]
+    found = find_fields(lines, (spec,), value_script="geez")
+    assert found["id_number"].value == "285473403197"
+
+
+def test_date_prefers_a_reading_that_parses_fully():
+    from src.extraction.dates import DATE_PATTERN, parse_ethiopian_date
+
+    spec = FieldSpec(
+        "date_of_birth",
+        ("የትውልድ ቀን",),
+        value_pattern=rf"{DATE_PATTERN}|\b\d{{4}}\b",
+        prefer=lambda text: parse_ethiopian_date(text) is not None,
+    )
+    lines = [
+        OCRLine("የትውልድ ቀን", 0.9, (440, 488, 610, 506), script="geez"),
+        # Surya garbles the date; Tesseract's Amharic reading keeps it.
+        OCRLine(
+            "01/oonn/1984",
+            0.9,
+            (440, 508, 590, 528),
+            alt_texts=("ዐ፤1/መስከ/1984",),
+            script="geez",
+        ),
+    ]
+    assert find_fields(lines, (spec,))["date_of_birth"].value == "1/መስከ/1984"
+
+
+def test_date_falls_back_to_the_first_value_when_none_parses():
+    spec = FieldSpec(
+        "date_of_birth",
+        ("Guy. Dhal.",),
+        value_pattern=r"\b\d{4}\b",
+        prefer=lambda text: False,
+    )
+    lines = [OCRLine("Guy. Dhal.:- 1996", 0.9, (0, 0, 300, 30), script="latin")]
+    assert find_fields(lines, (spec,))["date_of_birth"].value == "1996"

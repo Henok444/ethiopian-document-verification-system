@@ -1,8 +1,9 @@
 import numpy as np
+import pytest
 
 from src.cv.line_detector import TextLine
 from src.ocr.base import OCRResult
-from src.ocr.line_reader import read_lines, reread
+from src.ocr.line_reader import read_lines, reread, script_of_text
 
 
 def text_line(width, height):
@@ -21,6 +22,7 @@ def test_every_line_gets_a_status():
     kept, readings = read_lines(
         lines,
         reader("ወረዳ፡ ፎገራ", "", "በተጨማሪ የሙስሊሙ ማህበረሰብ እያነሳ ያለውን ፍትሃዊ"),
+        (reader("ወረዳ ፎገራ"), reader("Woreda: Fogera")),
         reader("ወረዳ ፎገራ"),
     )
     assert [r.status for r in readings] == [
@@ -30,15 +32,38 @@ def test_every_line_gets_a_status():
         "dropped_invented_text",
     ]
     assert [line.line_id for line in kept] == [0]
-    assert kept[0].alt_text == "ወረዳ ፎገራ"
+    assert kept[0].alt_texts == ("ወረዳ ፎገራ", "Woreda: Fogera")
+    assert kept[0].script == "geez"
+    assert readings[0].alt_text == "ወረዳ ፎገራ | Woreda: Fogera"
 
 
-def test_without_label_reader_there_is_no_second_reading():
+def test_without_extra_readers_there_are_no_extra_readings():
     kept, _ = read_lines([text_line(200, 30)], reader("Caalaa"))
-    assert kept[0].alt_text == ""
+    assert kept[0].alt_texts == ()
+    assert kept[0].script == "unknown"
 
 
-def test_reread_keeps_position_and_id():
-    kept, _ = read_lines([text_line(200, 30)], reader("ዐብሃም"))
+def test_reread_keeps_position_id_and_script():
+    kept, _ = read_lines([text_line(200, 30)], reader("ዐብሃም"), (), reader("ሰ"))
     again = reread(kept[0], reader("0.4149"))
-    assert (again.text, again.bbox, again.line_id) == ("0.4149", kept[0].bbox, 0)
+    assert (again.text, again.bbox, again.line_id, again.script) == (
+        "0.4149",
+        kept[0].bbox,
+        0,
+        "geez",
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "script"),
+    [
+        ("ሙከራ ሙከራ ሙከራ", "geez"),
+        ("Test Test Test", "latin"),
+        ("01/መስከ/1984", "geez"),
+        ("11/Sep/1991", "latin"),
+        ("285473403197", "digits"),
+        ("|-:", "unknown"),
+    ],
+)
+def test_script_of_text(text, script):
+    assert script_of_text(text) == script

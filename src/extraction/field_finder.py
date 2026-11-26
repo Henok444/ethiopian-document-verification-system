@@ -27,6 +27,9 @@ class FieldSpec:
     max_words: int | None = None
     latin_value: bool = False  # value is Latin/digits even on an Amharic certificate
     min_label_score: float = LABEL_MATCH_THRESHOLD
+    # Keep looking past a value this rejects (e.g. a date that does not parse);
+    # the first value found is used only if no reading satisfies it.
+    prefer: Callable[[str], bool] | None = None
     fallback_pattern: str | None = None  # searched on every line if no label is found
 
 
@@ -83,7 +86,14 @@ def _clean_value(text: str, spec: FieldSpec) -> str | None:
     return value if len(value) >= MIN_VALUE_CHARS else None
 
 
-def _right_of(lines: list[OCRLine], i: int) -> int | None:
+Accept = Callable[[int], bool]
+
+
+def _any(j: int) -> bool:
+    return True
+
+
+def _right_of(lines: list[OCRLine], i: int, accept: Accept = _any) -> int | None:
     x1, y1, x2, y2 = lines[i].bbox
     max_gap = MAX_RIGHT_GAP_IN_LINE_HEIGHTS * (y2 - y1)
     candidates = [
@@ -92,11 +102,12 @@ def _right_of(lines: list[OCRLine], i: int) -> int | None:
         if j != i
         and y1 <= (ln.bbox[1] + ln.bbox[3]) / 2 <= y2
         and x2 - 5 <= ln.bbox[0] <= x2 + max_gap
+        and accept(j)
     ]
     return min(candidates, key=lambda j: lines[j].bbox[0], default=None)
 
 
-def _below(lines: list[OCRLine], i: int) -> int | None:
+def _below(lines: list[OCRLine], i: int, accept: Accept = _any) -> int | None:
     x1, y1, x2, y2 = lines[i].bbox
     height = y2 - y1
     candidates = [
@@ -106,6 +117,7 @@ def _below(lines: list[OCRLine], i: int) -> int | None:
         and ln.bbox[1] >= y1 + height / 2
         and ln.bbox[1] - y2 <= 2 * height
         and min(x2, ln.bbox[2]) > max(x1, ln.bbox[0])
+        and accept(j)
     ]
     return min(candidates, key=lambda j: lines[j].bbox[1], default=None)
 
@@ -138,7 +150,7 @@ def _best_label_match(line: OCRLine, spec: FieldSpec) -> tuple[float, int, str]:
     matches = [
         (*_match_label(label, text), text)
         for label in spec.labels
-        for text in (line.text, line.alt_text)
+        for text in (line.text, *line.alt_texts)
         if text
     ]
     if not matches:
@@ -150,10 +162,21 @@ def _best_label_match(line: OCRLine, spec: FieldSpec) -> tuple[float, int, str]:
     )
 
 
+def _script_filter(
+    lines: list[OCRLine], spec: FieldSpec, value_script: str | None
+) -> Accept:
+    """Bilingual documents print each value in both scripts on separate lines;
+    take the one in the document's script. Number/code fields are Latin anyway."""
+    if value_script is None or spec.latin_value:
+        return _any
+    return lambda j: lines[j].script in (value_script, "digits", "unknown")
+
+
 def _find(
     lines: list[OCRLine],
     spec: FieldSpec,
     latin_line: Callable[[int], OCRLine] | None,
+    value_script: str | None = None,
 ) -> FoundField | None:
     scored = []
     for i, line in enumerate(lines):
@@ -161,17 +184,35 @@ def _find(
         if score >= spec.min_label_score:
             scored.append((score, i, end, text))
 
+    accept = _script_filter(lines, spec, value_script)
     reread = spec.latin_value and latin_line is not None
+    first: FoundField | None = None
     for score, i, label_end, label_text in sorted(scored, reverse=True):
         options = [([i], label_text, label_end)] + [
             (_row_group(lines, j, exclude=i), None, 0)
-            for j in (_right_of(lines, i), _below(lines, i))
+            for j in (_right_of(lines, i, accept), _below(lines, i, accept))
             if j is not None
         ]
         for group, text, start in options:
             if text is None:
                 text = " ".join(lines[k].text for k in group)
-            readings = [(text[start:], min(lines[k].confidence for k in group))]
+            confidence = min(lines[k].confidence for k in group)
+            readings = [(text[start:], confidence)]
+            if start == 0:
+                # Last resort for a value line: the extra readings, e.g. Tesseract
+                # reads "1/መስከ/1984" where Surya garbles the whole date.
+                extra = max((len(lines[k].alt_texts) for k in group), default=0)
+                readings += [
+                    (
+                        " ".join(
+                            lines[k].alt_texts[a]
+                            for k in group
+                            if a < len(lines[k].alt_texts)
+                        ),
+                        confidence,
+                    )
+                    for a in range(extra)
+                ]
             if reread:
                 # The re-read text no longer lines up with label_end, so the value
                 # pattern searches the whole line.
@@ -185,15 +226,21 @@ def _find(
                 )
             for reading, confidence in readings:
                 value = _clean_value(reading, spec)
-                if value:
-                    return FoundField(
-                        name=spec.name,
-                        value=value,
-                        confidence=confidence * score / 100,
-                        label_score=score,
-                        line_index=group[0],
-                        label_line_index=i,
-                    )
+                if not value:
+                    continue
+                found = FoundField(
+                    name=spec.name,
+                    value=value,
+                    confidence=confidence * score / 100,
+                    label_score=score,
+                    line_index=group[0],
+                    label_line_index=i,
+                )
+                if spec.prefer is None or spec.prefer(value):
+                    return found
+                first = first or found
+    if first is not None:
+        return first
 
     if spec.fallback_pattern:
         for j, line in enumerate(lines):
@@ -245,8 +292,13 @@ def find_fields(
     lines: list[OCRLine],
     specs: tuple[FieldSpec, ...],
     reread_latin: Callable[[OCRLine], OCRLine] | None = None,
+    value_script: str | None = None,
 ) -> dict[str, FoundField]:
-    """Find each spec's value; latin_value specs use reread_latin when given."""
+    """Find each spec's value; latin_value specs use reread_latin when given.
+
+    With value_script ('geez' or 'latin'), values on neighbouring lines are only
+    taken from lines in that script.
+    """
     cache: dict[int, OCRLine] = {}
 
     def latin_line(j: int) -> OCRLine:
@@ -256,7 +308,7 @@ def find_fields(
 
     found = {}
     for spec in specs:
-        field = _find(lines, spec, latin_line if reread_latin else None)
+        field = _find(lines, spec, latin_line if reread_latin else None, value_script)
         if field is not None:
             found[spec.name] = field
     return found

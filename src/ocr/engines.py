@@ -70,12 +70,26 @@ def recognizer(engine: OcrEngine, language: Language) -> Recognizer:
             return lambda image: models.recognize(image, lang=lang, psm=7)
 
 
-def label_recognizer(language: Language) -> Recognizer | None:
-    """A second reading used only to find printed labels (Surya garbles them)."""
+def label_recognizers(language: Language) -> tuple[Recognizer, ...]:
+    """Extra readings used only to find printed labels.
+
+    Surya garbles printed labels, and Ethiopian IDs print them in two languages
+    ("ሙሉ ስም / First, Middle, Surname"), so Amharic documents are also read with
+    Tesseract's Amharic and English models. Latin-script documents need none.
+    """
     if not is_geez(language):
-        return None
-    models = _models()
-    return lambda image: models.tesseract.recognize(image, lang="amh", psm=7)
+        return ()
+    tesseract = _models().tesseract
+    return (
+        lambda image: tesseract.recognize(image, lang="amh", psm=7),
+        lambda image: tesseract.recognize(image, lang="eng", psm=7),
+    )
+
+
+def script_recognizer() -> Recognizer:
+    """One Amharic+English reading, used only to tell a line's script."""
+    tesseract = _models().tesseract
+    return lambda image: tesseract.recognize(image, lang="amh+eng", psm=7)
 
 
 def latin_recognizer() -> Recognizer:

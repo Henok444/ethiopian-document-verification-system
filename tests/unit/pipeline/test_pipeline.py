@@ -125,7 +125,10 @@ def fake(monkeypatch, tmp_path):
             )
         ),
     )
-    monkeypatch.setattr(run_module, "label_recognizer", lambda language: None)
+    monkeypatch.setattr(run_module, "label_recognizers", lambda language: ())
+    monkeypatch.setattr(
+        run_module, "script_recognizer", lambda: lambda crop: OCRResult("Latin", 0.9)
+    )
 
 
 def full_options(**id_kwargs):
