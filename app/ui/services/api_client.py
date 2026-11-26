@@ -14,28 +14,10 @@ class VerificationAPIClient:
     def __init__(self, base_url: str | None = None):
         self.base_url = (base_url or settings.API_URL).rstrip("/")
 
-    def verify_loan(
-        self,
-        id_image: tuple[str, bytes, str],
-        land_image: tuple[str, bytes, str],
-        land_language: str,
-        id_language: str | None = None,
-        use_id_template: bool = False,
-        woreda: str | None = None,
-    ) -> dict:
-        """POST both documents to /verify/loan. Images are (name, bytes, mime type)."""
-        data = {"land_language": land_language, "use_id_template": use_id_template}
-        if id_language:
-            data["id_language"] = id_language
-        if woreda:
-            data["woreda"] = woreda
-
+    def _request(self, method: str, path: str, timeout: float, **kwargs) -> dict:
         try:
-            response = requests.post(
-                f"{self.base_url}/verify/loan",
-                files={"id_image": id_image, "land_image": land_image},
-                data=data,
-                timeout=REQUEST_TIMEOUT_SECONDS,
+            response = requests.request(
+                method, f"{self.base_url}{path}", timeout=timeout, **kwargs
             )
         except requests.exceptions.ConnectionError as exc:
             raise APIClientError(
@@ -43,9 +25,7 @@ class VerificationAPIClient:
                 "Ensure the FastAPI server is running."
             ) from exc
         except requests.exceptions.Timeout as exc:
-            raise APIClientError(
-                f"Verification timed out after {REQUEST_TIMEOUT_SECONDS} seconds."
-            ) from exc
+            raise APIClientError(f"Request timed out after {timeout} seconds.") from exc
 
         if not response.ok:
             try:
@@ -53,5 +33,25 @@ class VerificationAPIClient:
             except ValueError:
                 detail = response.text
             raise APIClientError(f"API Error ({response.status_code}): {detail}")
-
         return response.json()
+
+    def get_kebeles(self) -> list[str]:
+        """Kebeles that have an ID name template."""
+        return self._request("GET", "/kebeles", timeout=10)["kebeles"]
+
+    def verify_loan(
+        self,
+        id_image: tuple[str, bytes, str],
+        land_image: tuple[str, bytes, str],
+        land_language: str,
+        kebele: str,
+    ) -> dict:
+        """POST both documents to /verify/loan. Images are (name, bytes, mime type)."""
+        data = {"land_language": land_language, "kebele": kebele}
+        return self._request(
+            "POST",
+            "/verify/loan",
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            files={"id_image": id_image, "land_image": land_image},
+            data=data,
+        )

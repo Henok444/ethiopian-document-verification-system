@@ -3,10 +3,11 @@ import numpy as np
 from fastapi import HTTPException, UploadFile, status
 from starlette.concurrency import run_in_threadpool
 
-from app.api.schemas.verification import LoanVerificationResponse
+from app.api.schemas.verification import NameCheckResponse
 from app.core.config import settings
+from src.cv_for_kebele_id import load_template
+from src.kebele_pipeline import NoTemplateError, check_names
 from src.ocr_for_land_certificate_document import Language
-from src.pipeline import verify_loan_application
 
 
 class VerificationService:
@@ -41,28 +42,43 @@ class VerificationService:
             )
         return image
 
+    @staticmethod
+    def require_template(kebele: str) -> None:
+        """Fail fast, before any OCR, when the kebele has no name template."""
+        try:
+            template = load_template(kebele)
+        except ValueError:
+            template = None
+        if template is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"There is no template for kebele '{kebele}' yet",
+            )
+
     async def verify_loan(
         self,
         id_image: UploadFile,
         land_image: UploadFile,
         land_language: Language,
-        woreda: str | None,
-        id_language: Language | None = None,
-        use_id_template: bool = False,
-    ) -> LoanVerificationResponse:
+        kebele: str,
+    ) -> NameCheckResponse:
+        self.require_template(kebele)
         self.validate_image_metadata(id_image)
         self.validate_image_metadata(land_image)
         id_array = await self.read_image(id_image)
         land_array = await self.read_image(land_image)
 
         # OCR is CPU-heavy; run it off the event loop.
-        result = await run_in_threadpool(
-            verify_loan_application,
-            id_image=id_array,
-            land_image=land_array,
-            land_language=land_language,
-            woreda=woreda,
-            id_language=id_language,
-            use_id_template=use_id_template,
-        )
-        return LoanVerificationResponse.from_result(result)
+        try:
+            result = await run_in_threadpool(
+                check_names,
+                id_image=id_array,
+                land_image=land_array,
+                kebele=kebele,
+                land_language=land_language,
+            )
+        except NoTemplateError as err:  # template removed while the request ran
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
+            ) from err
+        return NameCheckResponse.from_result(result, kebele)

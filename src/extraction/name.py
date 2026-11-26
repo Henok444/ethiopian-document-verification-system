@@ -1,5 +1,7 @@
-from typing import Optional
+import re
+
 from src.extraction.schemas import NameField
+
 
 def parse_name_from_national_id(
     raw_text: str,
@@ -11,7 +13,7 @@ def parse_name_from_national_id(
     Handles both Latin and Ge'ez (Amharic) scripts.
     """
     if not raw_text:
-        raise ValueError(f"raw_text is empty")
+        raise ValueError("raw_text is empty")
 
   
     
@@ -42,6 +44,28 @@ def parse_name_from_national_id(
                      full_name= full_name ,
                      confidence=confidence
                     )
+
+def name_from_text(text: str, confidence: float = 1.0) -> NameField | None:
+    """Up to 3 name parts from OCR text of a name crop; None if no name is left.
+
+    Unlike parse_name_from_national_id this never raises: tokens with digits or
+    without letters (OCR noise) are dropped and fewer than 3 parts are accepted.
+    """
+    words = [
+        w
+        for w in re.split(r"[\s፡]+", text)
+        if any(c.isalpha() for c in w) and not any(c.isdigit() for c in w)
+    ][:3]
+    if not words:
+        return None
+    return NameField(
+        first_name=words[0],
+        father_name=words[1] if len(words) > 1 else "",
+        grandfather_name=words[2] if len(words) > 2 else None,
+        full_name=" ".join(words),
+        confidence=confidence,
+    )
+
 
 if __name__ == "__main__":
     text = " ejig ayew damte"

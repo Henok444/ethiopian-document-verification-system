@@ -23,40 +23,33 @@ class RuleResultResponse(BaseModel):
         )
 
 
-class DocumentResultResponse(BaseModel):
-    status: Status = Field(..., description="Verification status of this document")
-    summary: str
-    rule_results: list[RuleResultResponse] = Field(default_factory=list)
-
-    @classmethod
-    def from_result(cls, result) -> "DocumentResultResponse":
-        return cls(
-            status=result.status,
-            summary=result.summary,
-            rule_results=[RuleResultResponse.from_rule(r) for r in result.rule_results],
-        )
+class KebeleListResponse(BaseModel):
+    kebeles: list[str] = Field(
+        default_factory=list, description="Kebeles with an ID name template"
+    )
 
 
-class LoanVerificationResponse(BaseModel):
-    status: Status = Field(..., description="Overall decision for the application")
+class NameCheckResponse(BaseModel):
+    status: Status = Field(
+        ..., description="Does the ID name match a registered landholder"
+    )
     summary: str
     name_match: RuleResultResponse = Field(
-        ..., description="Borrower name vs registered landholder(s)"
+        ..., description="Best match of the ID name against the landholder(s)"
     )
-    id_result: DocumentResultResponse
-    land_result: DocumentResultResponse | None = Field(
-        default=None, description="Missing when the ID image was rejected"
+    id_name: str | None = Field(None, description="Name read from the ID card")
+    land_names: list[str] = Field(
+        default_factory=list, description="Landholder name(s) read from the certificate"
     )
-    woreda: str | None = None
+    kebele: str
 
     @classmethod
-    def from_result(cls, result) -> "LoanVerificationResponse":
+    def from_result(cls, result, kebele: str) -> "NameCheckResponse":
         return cls(
             status=result.status,
             summary=result.summary,
             name_match=RuleResultResponse.from_rule(result.name_match),
-            id_result=DocumentResultResponse.from_result(result.id_result),
-            land_result=result.land_result
-            and DocumentResultResponse.from_result(result.land_result),
-            woreda=result.woreda,
+            id_name=result.id_name,
+            land_names=result.land_names,
+            kebele=kebele,
         )

@@ -24,22 +24,41 @@ st.set_page_config(
 
 st.title("🇪🇹 Loan Collateral Verification")
 st.caption(
-    "Upload the borrower's ID card and land certificate. Both are read with OCR, "
-    "verified, and the borrower is checked against the registered landholder(s)."
+    "Upload the borrower's Kebele ID and land certificate. The name is read from "
+    "the ID using its kebele's template, the landholder name(s) from the land "
+    "certificate, and the system checks that they match."
 )
 
 client = VerificationAPIClient()
+
+# Fetched on every run so templates added with the template maker show up.
+try:
+    kebeles = client.get_kebeles()
+except APIClientError as err:
+    kebeles = []
+    st.error(str(err))
 
 id_col, land_col = st.columns(2)
 with id_col:
     st.subheader("ID card")
     id_file = st.file_uploader("ID card image", type=["png", "jpg", "jpeg"])
-    id_language_label = st.selectbox("ID card language", list(LANGUAGES))
-    use_id_template = st.toggle(
-        "Use Fayda template for the ID",
-        value=False,
-        help="Crop fixed field boxes (Fayda National ID) instead of reading lines.",
-    )
+    pick_col, refresh_col = st.columns([4, 1], vertical_alignment="bottom")
+    with pick_col:
+        kebele = st.selectbox(
+            "Kebele that issued the ID",
+            kebeles,
+            index=None,
+            placeholder="Choose a kebele" if kebeles else "No kebele templates yet",
+        )
+    with refresh_col:
+        if st.button("Refresh", help="Reload the kebele list"):
+            st.rerun()
+    if not kebeles:
+        st.info(
+            "Create a kebele template first: rectify an ID with "
+            "`uv run python -m src.cv_for_kebele_id.rectify_manual`, then draw the "
+            "name box on it with `uv run python -m src.cv_for_kebele_id.template_maker`"
+        )
     if id_file:
         st.image(id_file.getvalue(), use_container_width=True)
 
@@ -50,11 +69,11 @@ with land_col:
     if land_file:
         st.image(land_file.getvalue(), use_container_width=True)
 
-woreda = st.text_input("Woreda on the application (optional)")
-
 if st.button("Verify", type="primary"):
     if not id_file or not land_file:
         st.error("Upload both the ID card and the land certificate.")
+    elif not kebele:
+        st.error("Choose the kebele that issued the ID card.")
     else:
         with st.spinner("Reading both documents (can take minutes)..."):
             try:
@@ -70,9 +89,7 @@ if st.button("Verify", type="primary"):
                         land_file.type or "image/png",
                     ),
                     land_language=LANGUAGES[land_language_label],
-                    id_language=LANGUAGES[id_language_label],
-                    use_id_template=use_id_template,
-                    woreda=woreda.strip() or None,
+                    kebele=kebele,
                 )
             except APIClientError as err:
                 st.session_state.pop("loan_result", None)

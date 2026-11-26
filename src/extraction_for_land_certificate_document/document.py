@@ -61,6 +61,36 @@ def find_fields_recording_rereads(
     return find_fields(lines, specs, reread), rereads
 
 
+def extract_landholder_names(
+    lines: list[OCRLine], language: Language, debug_dir: Path | None = None
+) -> ExtractedDocument:
+    """Only the landholder name(s): the first under the label plus any listed below.
+
+    Other fields' labels are used only to know where the list of names ends.
+    """
+    specs = LAND_CERTIFICATE_FIELDS[language]
+    name_spec = next(s for s in specs if s.name == "landholder_name")
+    found = find_fields(lines, (name_spec,))
+    name = found.get("landholder_name")
+    holders = _additional_holders(lines, name, specs) if name else []
+
+    if debug_dir is not None:
+        save_fields_debug(
+            lines,
+            (name_spec,),
+            found,
+            {"additional_landholders": [h.full_name for h in holders]},
+            [],
+            debug_dir,
+        )
+    return ExtractedDocument(
+        document_type="land_certificate",
+        name=to_name(name.value, name.confidence) if name else None,
+        additional_names=holders,
+        raw_fields=found,
+    )
+
+
 def extract_land_certificate(
     lines: list[OCRLine],
     language: Language,

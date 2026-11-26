@@ -3,52 +3,35 @@ import streamlit as st
 _ICONS = {"passed": "✅", "failed": "❌", "needs_review": "⚠️"}
 
 
-def _icon(status: str | None) -> str:
-    return _ICONS.get((status or "").lower(), "•")
-
-
-def _render_rule(rule: dict) -> None:
-    status = (rule.get("status") or "unknown").lower()
-    st.markdown(
-        f"{_icon(status)} **{rule.get('rule_name', 'rule')}** — {status.upper()}  \n"
-        f"{rule.get('message', '')}"
-    )
-    if rule.get("found") is not None:
-        st.caption(f"Found: `{rule['found']}`")
-
-
-def _render_document(title: str, document: dict | None) -> None:
-    st.markdown(f"#### {title}")
-    if document is None:
-        st.info("Not checked.")
-        return
-    status = (document.get("status") or "unknown").lower()
-    st.markdown(f"{_icon(status)} **{status.upper()}** — {document.get('summary', '')}")
-    for rule in document.get("rule_results", []):
-        _render_rule(rule)
-
-
 def render_loan_result(result: dict) -> None:
-    """Overall decision first, then the name match and each document's rules."""
+    """The name check: decision first, then the names read from each document."""
     status = (result.get("status") or "unknown").lower()
     if status == "passed":
-        st.success("### ✅ APPLICATION PASSED")
+        st.success("### ✅ NAMES MATCH")
     elif status == "failed":
-        st.error("### ❌ APPLICATION FAILED")
+        st.error("### ❌ NAMES DO NOT MATCH")
     elif status == "needs_review":
         st.warning("### ⚠️ HUMAN REVIEW REQUIRED")
     else:
         st.info(f"### Status: {status.upper()}")
 
     st.write(result.get("summary", ""))
-    if result.get("woreda"):
-        st.caption(f"Application woreda: {result['woreda']}")
-
-    st.markdown("#### Borrower vs landholder")
-    _render_rule(result.get("name_match", {}))
 
     id_col, land_col = st.columns(2)
     with id_col:
-        _render_document("ID card", result.get("id_result"))
+        st.markdown(f"#### ID card ({result.get('kebele', '')})")
+        st.markdown(f"**{result.get('id_name') or 'Name not read'}**")
     with land_col:
-        _render_document("Land certificate", result.get("land_result"))
+        st.markdown("#### Land certificate")
+        names = result.get("land_names") or []
+        if names:
+            for name in names:
+                st.markdown(f"**{name}**")
+        else:
+            st.markdown("**No landholder name read**")
+
+    match = result.get("name_match") or {}
+    st.caption(
+        f"{_ICONS.get((match.get('status') or '').lower(), '•')} "
+        f"{match.get('message', '')}"
+    )

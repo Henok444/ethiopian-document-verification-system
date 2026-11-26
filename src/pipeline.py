@@ -33,7 +33,7 @@ def _ensemble() -> EnsembleOCR:
 
 
 def read_id_with_template(
-    image: Image, template_name: str = "national_id_v1"
+    image: Image, template_name: str = "kebele_amharic_id_v1"
 ) -> tuple[ExtractedDocument | None, list[str]]:
     """Template pipeline for ID cards; returns (None, reasons) if rejected."""
     segmented = segment_id(image, template_name=template_name)
@@ -111,15 +111,15 @@ def verify_loan_application(
     The ID card is read with the line-based pipeline in id_language (default:
     land_language) unless use_id_template is set. With debug_dir, stages go to
     debug_dir/id and debug_dir/land and the decision to debug_dir/result.json.
+    For kebele ID name templates see src/kebele_pipeline.py.
     """
     rejection: list[str] = []
+    id_debug = debug_dir / "id" if debug_dir else None
     if use_id_template:
         id_document, rejection = read_id_with_template(id_image, id_template)
     else:
         id_document = read_id_with_lines(
-            id_image,
-            id_language or land_language,
-            debug_dir=debug_dir / "id" if debug_dir else None,
+            id_image, id_language or land_language, debug_dir=id_debug
         )
     if id_document is None:
         result = _rejected_id(rejection, woreda)

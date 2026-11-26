@@ -7,6 +7,9 @@ src/cv/*.jpeg
 src/cv/id.png
 src/cv/cropped/
 data/debug_land/
+# Rectified real ID photos used to draw templates.
+src/cv_for_kebele_id/rectified_image_for_template/*
+!src/cv_for_kebele_id/rectified_image_for_template/.gitkeep
 
 
 
