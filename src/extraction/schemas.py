@@ -1,50 +1,59 @@
+"""Values extracted from a document."""
+
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
 
 
 @dataclass
 class NameField:
-    """Represents a 3-part Ethiopian Name."""
-    first_name: str                        # Personal Name
-    father_name: str                       # Father's Name
-    grandfather_name: Optional[str] = None # Grandfather's Name
+    """A person's name: personal, father's, and grandfather's name."""
+
+    first_name: str
+    father_name: str
+    grandfather_name: str | None = None
     full_name: str = ""
     confidence: float = 1.0
 
 
 @dataclass
 class DateField:
-    """Represents a parsed Ethiopian / Gregorian date."""
     raw_text: str
-    gregorian_date: Optional[str] = None   # ISO format YYYY-MM-DD
-    ethiopian_date: Optional[str] = None   # DD/MM/YYYY
-    is_expired: Optional[bool] = None
+    gregorian_date: str | None = None  # YYYY-MM-DD
+    ethiopian_date: str | None = None  # DD/MM/YYYY, when the date is Ethiopian
     confidence: float = 1.0
 
 
 @dataclass
 class IDField:
-    """Represents an ID or Passport number."""
-    id_number: Optional[str] = None
-    document_type: str = "national_id"     # "national_id", "passport", "kebele"
-    is_valid_format: bool = True
+    id_number: str
+    id_format: str  # "fayda_fin" (12 digits), "kebele" (NUMBER/YEAR), or "other"
     confidence: float = 1.0
 
-@dataclass
+    @property
+    def is_valid_format(self) -> bool:
+        return self.id_format != "other"
 
-class GenderField:
-    """Represent gender"""
-    gender : Optional[str] = None 
-    confidence: float = 1.0 
+
 @dataclass
-class ExtractedDocument:
-    """Complete parsed entity returned by domain extractors."""
-    document_type: str
-    name: Optional[NameField] = None
-    date_of_birth: Optional[DateField] = None
-    date_of_expiry: Optional[DateField] = None
-    date_of_issue: Optional[DateField] = None
-    additional_names: list[NameField] = field(default_factory=list)  # e.g. co-holders
-    id_number: Optional[IDField] = None
-    sex: Optional[GenderField] = None
-    raw_fields: Dict[str, Any] = field(default_factory=dict)
+class GenderField:
+    gender: str | None  # "male" | "female" | None when unreadable
+    confidence: float = 1.0
+
+
+Parsed = NameField | DateField | IDField | GenderField
+
+
+@dataclass
+class FieldValue:
+    """One extracted field: what was read, where from, and its parsed form."""
+
+    field: str
+    value: str | None  # display value; None when the field was not found
+    confidence: float = 0.0
+    raw_text: str = ""  # OCR text the value came from
+    source: str = ""  # e.g. "line 12", "template box", "derived from issue_date"
+    parsed: Parsed | None = None
+    additional: list[NameField] = field(default_factory=list)  # e.g. co-holders
+
+    @property
+    def found(self) -> bool:
+        return self.value is not None

@@ -1,18 +1,34 @@
-"""Computer Vision pipeline for Ethiopian Document Verification System."""
-from .quality import QualityResult, assess_image_quality
+"""Computer vision: rectification, text-line detection, templates, drawing."""
+
+from .drawing import draw_boxes, to_pixels
+from .line_detector import TextLine, detect_lines
 from .rectifier import RectifyResult, rectify_document
-from .segmenter import SegmentResult, segment
-from .templates import DocumentTemplate, FieldDefinition, list_templates, load_template
+from .templates import (
+    PAGE_SIZES,
+    Document,
+    Template,
+    crop_box,
+    list_templates,
+    load_template,
+    normalize_box,
+    save_template,
+    template_path,
+)
 
 __all__ = [
-    "QualityResult",
-    "assess_image_quality",
+    "PAGE_SIZES",
+    "Document",
     "RectifyResult",
-    "rectify_document",
-    "SegmentResult",
-    "segment",
-    "DocumentTemplate",
-    "FieldDefinition",
+    "Template",
+    "TextLine",
+    "crop_box",
+    "detect_lines",
+    "draw_boxes",
     "list_templates",
     "load_template",
+    "normalize_box",
+    "rectify_document",
+    "save_template",
+    "template_path",
+    "to_pixels",
 ]

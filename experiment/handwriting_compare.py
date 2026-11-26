@@ -215,7 +215,9 @@ def main():
             print(f"{r['id']}  truth={r['truth']!r}")
             for res in results:
                 if res["id"] == r["id"]:
-                    print(f"    {res['model']:15s} cer={res['cer']!s:6s} {res['text']!r}")
+                    print(
+                        f"    {res['model']:15s} cer={res['cer']!s:6s} {res['text']!r}"
+                    )
         for name in MODELS[script]:
             scored = [
                 res["cer"]
@@ -223,8 +225,10 @@ def main():
                 if res["model"] == name and res["cer"] != ""
             ]
             if scored:
-                print(f"  mean CER {name}: {sum(scored) / len(scored):.3f} "
-                      f"({len(scored)} crops with truth)")
+                print(
+                    f"  mean CER {name}: {sum(scored) / len(scored):.3f} "
+                    f"({len(scored)} crops with truth)"
+                )
     print(f"\nresults -> {OUT / 'results.csv'}")
 
 

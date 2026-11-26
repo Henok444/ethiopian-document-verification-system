@@ -1,100 +1,118 @@
+"""Document templates: where each field sits on a rectified document.
+
+A template is src/cv/templates/<document>/<name>.json:
+    {"name": "...", "document": "id_card" | "land_certificate",
+     "page_size": [width, height], "fields": {"name": [x1, y1, x2, y2], ...}}
+Images are rectified to page_size before cropping, and boxes are fractions
+(0.0-1.0) of that page, so a template works on any photo of the same layout.
+"""
+
 import json
-from dataclasses import dataclass
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+
 import numpy as np
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
+
+Box = tuple[float, float, float, float]
 
 
-@dataclass
-class FieldDefinition:
-    """Represents a single field bounding box within a document template."""
+class Document(StrEnum):
+    ID_CARD = "id_card"
+    LAND_CERTIFICATE = "land_certificate"
+
+
+# Page shapes a document can be rectified to (width, height).
+PAGE_SIZES = {
+    "id_card": (856, 540),
+    "a4_portrait": (1000, 1414),
+    "a4_landscape": (1414, 1000),
+}
+
+
+@dataclass(frozen=True)
+class Template:
     name: str
-    box: List[float]  # Normalized [x1, y1, x2, y2] in range 0.0 - 1.0
-    lang: str = "eng"
-    kind: str = "text"
-    psm: int = 7
-
-    def to_pixels(self, img_width: int, img_height: int) -> Tuple[int, int, int, int]:
-        """Convert normalized (0.0 - 1.0) coordinates to absolute pixel coordinates (x1, y1, x2, y2)."""
-        x1 = max(0, int(round(self.box[0] * img_width)))
-        y1 = max(0, int(round(self.box[1] * img_height)))
-        x2 = min(img_width, int(round(self.box[2] * img_width)))
-        y2 = min(img_height, int(round(self.box[3] * img_height)))
-        return x1, y1, x2, y2
-
-    def crop(self, image: np.ndarray) -> np.ndarray:
-        """Crops this field directly from an image array."""
-        h, w = image.shape[:2]
-        x1, y1, x2, y2 = self.to_pixels(w, h)
-        return image[y1:y2, x1:x2]
+    document: Document
+    page_size: tuple[int, int]
+    fields: dict[str, Box] = field(default_factory=dict)
+    created: str = ""
 
 
-@dataclass
-class DocumentTemplate:
-    """Represents a standardized document layout with all its field zones."""
-    name: str
-    size: Tuple[int, int]  # Canonical (width, height), e.g. (856, 540)
-    fields: List[FieldDefinition]
-
-    def get_field(self, field_name: str) -> Optional[FieldDefinition]:
-        """Find a field by name."""
-        for f in self.fields:
-            if f.name == field_name:
-                return f
-        return None
-
-    def crop_all(self, image: np.ndarray) -> Dict[str, np.ndarray]:
-        """Crops every field from the document into a dictionary of {field_name: cropped_image}."""
-        return {f.name: f.crop(image) for f in self.fields}
+def _folder(document: Document, directory: Path | None) -> Path:
+    return (directory or TEMPLATE_DIR) / Document(document).value
 
 
-def list_templates() -> List[str]:
-    """Returns a list of all available document template names."""
-    if not TEMPLATES_DIR.exists():
+def template_path(document: Document, name: str, directory: Path | None = None) -> Path:
+    """File for a template; names are case- and spacing-insensitive."""
+    key = re.sub(r"[^\w]+", "_", name.strip().lower()).strip("_")
+    if not key:
+        raise ValueError("Template name is empty")
+    return _folder(document, directory) / f"{key}.json"
+
+
+def normalize_box(
+    x1: float, y1: float, x2: float, y2: float, width: int, height: int
+) -> Box:
+    """Pixel corners in any order -> (x1, y1, x2, y2) as fractions of the page."""
+    left, right = sorted((x1, x2))
+    top, bottom = sorted((y1, y2))
+    box = (
+        max(0.0, left / width),
+        max(0.0, top / height),
+        min(1.0, right / width),
+        min(1.0, bottom / height),
+    )
+    if box[2] <= box[0] or box[3] <= box[1]:
+        raise ValueError("The box has no area")
+    return box
+
+
+def save_template(template: Template, directory: Path | None = None) -> Path:
+    if not template.fields:
+        raise ValueError("A template needs at least one field box")
+    path = template_path(template.document, template.name, directory)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = asdict(template)
+    data["document"] = Document(template.document).value
+    data["created"] = template.created or datetime.now().isoformat(timespec="seconds")
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
+def _read(path: Path) -> Template:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return Template(
+        name=data["name"],
+        document=Document(data["document"]),
+        page_size=tuple(data["page_size"]),
+        fields={name: tuple(box) for name, box in data["fields"].items()},
+        created=data.get("created", ""),
+    )
+
+
+def load_template(
+    document: Document, name: str, directory: Path | None = None
+) -> Template | None:
+    path = template_path(document, name, directory)
+    return _read(path) if path.exists() else None
+
+
+def list_templates(document: Document, directory: Path | None = None) -> list[str]:
+    folder = _folder(document, directory)
+    if not folder.exists():
         return []
-    return [p.stem for p in TEMPLATES_DIR.glob("*.json")]
+    return sorted(_read(p).name for p in folder.glob("*.json"))
 
 
-def load_template(name: str) -> DocumentTemplate:
-    """
-    Loads a document template by name (e.g. 'national_id_v1').
-    Raises FileNotFoundError if the template JSON does not exist.
-    """
-    json_path = TEMPLATES_DIR / f"{name}.json"
-    if not json_path.exists():
-        available = list_templates()
-        raise FileNotFoundError(
-            f"Template '{name}' not found at {json_path}. Available templates: {available}"
-        )
-
-    data = json.loads(json_path.read_text(encoding="utf-8"))
-    
-    fields = [
-        FieldDefinition(
-            name=f["name"],
-            box=f["box"],
-            lang=f.get("lang", "eng"),
-            kind=f.get("kind", "text"),
-            psm=f.get("psm", 7),
-        )
-        for f in data.get("fields", [])
+def crop_box(image: np.ndarray, box: Box) -> np.ndarray:
+    h, w = image.shape[:2]
+    x1, y1, x2, y2 = box
+    return image[
+        int(round(y1 * h)) : int(round(y2 * h)),
+        int(round(x1 * w)) : int(round(x2 * w)),
     ]
-
-    size = tuple(data.get("size", [856, 540]))  # (width, height)
-    return DocumentTemplate(name=name, size=size, fields=fields)
-
-
-if __name__ == "__main__": 
-    import cv2
-    image_path = Path(__file__).resolve().parent / "final.jpeg"
-    image = cv2.imread(image_path)
-    template = load_template("national_id_v1")
-   
-    croped = template.crop_all(image)
-    fields = template.get_field("full_name_en")
-    print(fields)
-    crop_path = Path(__file__).resolve().parent / "cropped" ; crop_path.mkdir(exist_ok=True)
-    for name , cropped_image in croped.items():
-        cv2.imwrite(crop_path / f"{name}.png" , cropped_image)

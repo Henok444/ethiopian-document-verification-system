@@ -1,19 +1,15 @@
-from src.ocr.base import BaseOCR
-from src.ocr.base import OCRResult , TextBlock
-from pytesseract import Output 
 import pytesseract
+from pytesseract import Output
 
-
+from src.ocr.base import BaseOCR, OCRResult, TextBlock
 
 
 class TesseractOCR(BaseOCR):
+    def recognize(self, image, lang="eng", psm=7):
 
-    def recognize(self, image, lang = "eng", psm = 7):
-
-        data = pytesseract.image_to_data(image=image , 
-                                         lang= lang , 
-                                         config= f"--psm {psm}" , 
-                                         output_type=Output.DICT)
+        data = pytesseract.image_to_data(
+            image=image, lang=lang, config=f"--psm {psm}", output_type=Output.DICT
+        )
         blocks = []
         for tex, conf in zip(data["text"], data["conf"]):
             clean_word = tex.strip()
@@ -23,21 +19,20 @@ class TesseractOCR(BaseOCR):
         text = " ".join(b.text for b in blocks).strip()
         av_conf = sum(b.confidence for b in blocks) / len(blocks) if blocks else 0.0
 
-        return OCRResult(text=text, confidence=av_conf, blocks=blocks, engine="tesseract")
+        return OCRResult(
+            text=text, confidence=av_conf, blocks=blocks, engine="tesseract"
+        )
+
 
 if __name__ == "__main__":
-
     from pathlib import Path
+
     import cv2
 
-    b = Path(__file__).resolve().parent 
+    b = Path(__file__).resolve().parent
 
     path = b / "name.png"
     image = cv2.imread(path)
     g = TesseractOCR()
-    r = g.recognize(image= image)
+    r = g.recognize(image=image)
     print(r)
-
-
-
-    

@@ -1,20 +1,25 @@
-"""Ethiopian Domain Extractors: 3-part names, dual calendars, and document IDs."""
-from .date import parse_national_id_date_en
-from .document import extract_national_id
-from .gender import parse_gender_from_national_id
-from .id_number import parse_national_id_number
-from .name import parse_name_from_national_id
-from .schemas import DateField, ExtractedDocument, GenderField, IDField, NameField
+"""Field extraction: labels, parsers, names, dates, and the two extraction modes."""
+
+from .extract import (
+    FIELD_LABELS,
+    FIELDS,
+    derive_expiry,
+    extract_from_lines,
+    extract_from_template,
+    parse_field,
+)
+from .schemas import DateField, FieldValue, GenderField, IDField, NameField
 
 __all__ = [
-    "NameField",
+    "FIELDS",
+    "FIELD_LABELS",
     "DateField",
-    "IDField",
+    "FieldValue",
     "GenderField",
-    "ExtractedDocument",
-    "parse_name_from_national_id",
-    "parse_national_id_date_en",
-    "parse_national_id_number",
-    "parse_gender_from_national_id",
-    "extract_national_id",
+    "IDField",
+    "NameField",
+    "derive_expiry",
+    "extract_from_lines",
+    "extract_from_template",
+    "parse_field",
 ]

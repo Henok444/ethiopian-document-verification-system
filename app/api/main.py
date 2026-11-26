@@ -1,11 +1,12 @@
 import time
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.core.config import settings
-from app.core.logging import setup_logging, logger
 from app.api.v1.router import api_router
+from app.core.config import settings
+from app.core.logging import logger, setup_logging
 
 
 def create_application() -> FastAPI:
@@ -43,7 +44,10 @@ def create_application() -> FastAPI:
     # Global Exception Handler: Return structured JSON on unexpected engine crashes
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
-        logger.error(f"Unhandled error on {request.method} {request.url.path}: {exc}", exc_info=True)
+        logger.error(
+            f"Unhandled error on {request.method} {request.url.path}: {exc}",
+            exc_info=True,
+        )
         return JSONResponse(
             status_code=500,
             content={

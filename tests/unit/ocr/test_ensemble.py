@@ -1,14 +1,15 @@
 from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
 
-from src.ocr.base import BaseOCR, OCRResult, TextBlock
+from src.ocr.base import BaseOCR, OCRResult
 from src.ocr.ensemble import EnsembleOCR
 
 
 def test_ensemble_real_crop_english():
-    sample_path = Path("src/ocr/full_name_en.png")
+    sample_path = Path("tests/data/full_name_en.png")
     if not sample_path.exists():
         pytest.skip("full_name_en.png not found")
 

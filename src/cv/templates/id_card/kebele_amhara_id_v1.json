@@ -1,0 +1,17 @@
+{
+  "name": "kebele_amhara_id_v1",
+  "document": "id_card",
+  "page_size": [
+    856,
+    540
+  ],
+  "fields": {
+    "name": [
+      0.0244,
+      0.0373,
+      0.4385,
+      0.1679
+    ]
+  },
+  "created": "2026-11-26T10:32:27"
+}

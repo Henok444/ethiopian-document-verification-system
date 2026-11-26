@@ -2,8 +2,9 @@
 Surya Ethiopic OCR adapter for Amharic / Ge'ez line-level recognition.
 Uses fine-tuned checkpoints from kiyam/surya-fidel-hhd-ethiopic.
 """
+
 from pathlib import Path
-from typing import Union
+
 import numpy as np
 from PIL import Image
 
@@ -23,14 +24,20 @@ class SuryaEthiopicOCR(BaseOCR):
     def _get_predictor(self):
         if self._predictor is None:
             from surya.recognition import RecognitionPredictor
-            self._predictor = RecognitionPredictor(checkpoint=self.checkpoint, device=self.device)
+
+            self._predictor = RecognitionPredictor(
+                checkpoint=self.checkpoint, device=self.device
+            )
             # Optimize image processor for horizontal line crops
-            self._predictor.processor.image_processor.max_size = {"height": 256, "width": 1024}
+            self._predictor.processor.image_processor.max_size = {
+                "height": 256,
+                "width": 1024,
+            }
         return self._predictor
 
     def recognize(
         self,
-        image: Union[np.ndarray, Path, str],
+        image: np.ndarray | Path | str,
         lang: str = "amh",
         psm: int = 7,
     ) -> OCRResult:
@@ -41,6 +48,7 @@ class SuryaEthiopicOCR(BaseOCR):
             np_img = image
             if len(image.shape) == 3 and image.shape[2] == 3:
                 import cv2
+
                 pil_img = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
             else:
                 pil_img = Image.fromarray(image).convert("RGB")
@@ -51,7 +59,9 @@ class SuryaEthiopicOCR(BaseOCR):
         # Pre-flight blank / solid-color image guard to prevent model hallucination
         gray = np_img if len(np_img.shape) == 2 else np.mean(np_img, axis=2)
         if np.std(gray) < 5.0:
-            return OCRResult(text="", confidence=0.0, blocks=[], engine="surya_ethiopic")
+            return OCRResult(
+                text="", confidence=0.0, blocks=[], engine="surya_ethiopic"
+            )
 
         predictor = self._get_predictor()
 
@@ -62,10 +72,16 @@ class SuryaEthiopicOCR(BaseOCR):
         texts, confidences = predictor.batch_recognition(images, langs)
 
         if not texts or not texts[0]:
-            return OCRResult(text="", confidence=0.0, blocks=[], engine="surya_ethiopic")
+            return OCRResult(
+                text="", confidence=0.0, blocks=[], engine="surya_ethiopic"
+            )
 
         extracted_text = str(texts[0]).strip()
-        confidence = float(confidences[0]) if confidences and confidences[0] is not None else 0.90
+        confidence = (
+            float(confidences[0])
+            if confidences and confidences[0] is not None
+            else 0.90
+        )
 
         return OCRResult(
             text=extracted_text,
@@ -77,8 +93,9 @@ class SuryaEthiopicOCR(BaseOCR):
 
 if __name__ == "__main__":
     import cv2
+
     b = Path(__file__).resolve().parent
-    img_path = b / "name.png"
+    img_path = b / "line_001.png"
     if img_path.exists():
         ocr = SuryaEthiopicOCR()
         res = ocr.recognize(cv2.imread(str(img_path)), lang="amh")

@@ -11,21 +11,21 @@ MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "lcnet100_docalign
 
 @dataclass
 class RectifyResult:
-    warped: np.ndarray             # Canonical flattened image (target_width x target_height)
-    corners_found: bool            # True if model detected high-confidence card corners
-    corners: Optional[np.ndarray]  # (4, 2) corner coordinates in order TL, TR, BR, BL
-    confidence: float              # Mean confidence score (0.0 to 1.0)
+    warped: np.ndarray  # Canonical flattened image (target_width x target_height)
+    corners_found: bool  # True if model detected high-confidence card corners
+    corners: np.ndarray | None  # (4, 2) corner coordinates in order TL, TR, BR, BL
+    confidence: float  # Mean confidence score (0.0 to 1.0)
 
 
 def order_points(pts: np.ndarray) -> np.ndarray:
     """Order 4 points as top-left, top-right, bottom-right, bottom-left."""
     rect = np.zeros((4, 2), dtype="float32")
     s = pts.sum(axis=1)
-    rect[0] = pts[np.argmin(s)]       # top-left: smallest x+y
-    rect[2] = pts[np.argmax(s)]       # bottom-right: largest x+y
-    d = np.diff(pts, axis=1)          # y - x for each point
-    rect[1] = pts[np.argmin(d)]       # top-right: smallest y-x
-    rect[3] = pts[np.argmax(d)]       # bottom-left: largest y-x
+    rect[0] = pts[np.argmin(s)]  # top-left: smallest x+y
+    rect[2] = pts[np.argmax(s)]  # bottom-right: largest x+y
+    d = np.diff(pts, axis=1)  # y - x for each point
+    rect[1] = pts[np.argmin(d)]  # top-right: smallest y-x
+    rect[3] = pts[np.argmax(d)]  # bottom-left: largest y-x
     return rect
 
 
@@ -37,7 +37,9 @@ class DocumentRectifier:
     def __init__(self, model_path: Path = MODEL_PATH):
         if not model_path.exists():
             raise FileNotFoundError(f"Rectifier model not found at {model_path}")
-        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.session = ort.InferenceSession(
+            str(model_path), providers=["CPUExecutionProvider"]
+        )
 
     @classmethod
     def get_instance(cls, model_path: Path = MODEL_PATH) -> "DocumentRectifier":
@@ -79,7 +81,7 @@ def rectify_document(
     target_width: int = 856,
     target_height: int = 540,
     min_confidence: float = 0.70,
-    debug_dir: Optional[Path] = None,
+    debug_dir: Path | None = None,
 ) -> RectifyResult:
     """
     Find document corners using deep learning, perform 4-point perspective warp,
@@ -91,7 +93,7 @@ def rectify_document(
     try:
         rectifier = DocumentRectifier.get_instance()
         corners, confidence = rectifier.predict_corners(image)
-    except Exception as e:
+    except Exception:
         # Fallback if model fails to load
         confidence = 0.0
         corners = None
@@ -109,19 +111,24 @@ def rectify_document(
         )
 
     # Perspective warp to standard landscape coordinates
-    dst = np.array([
-        [0, 0],
-        [target_width - 1, 0],
-        [target_width - 1, target_height - 1],
-        [0, target_height - 1]
-    ], dtype="float32")
+    dst = np.array(
+        [
+            [0, 0],
+            [target_width - 1, 0],
+            [target_width - 1, target_height - 1],
+            [0, target_height - 1],
+        ],
+        dtype="float32",
+    )
 
     matrix = cv2.getPerspectiveTransform(corners, dst)
     warped = cv2.warpPerspective(image, matrix, (target_width, target_height))
 
     if debug_dir:
         chosen = image.copy()
-        cv2.polylines(chosen, [corners.astype(int).reshape(-1, 1, 2)], True, (0, 255, 0), 4)
+        cv2.polylines(
+            chosen, [corners.astype(int).reshape(-1, 1, 2)], True, (0, 255, 0), 4
+        )
         cv2.imwrite(str(debug_dir / "chosen.jpeg"), chosen)
         cv2.imwrite(str(debug_dir / "final.jpeg"), warped)
 

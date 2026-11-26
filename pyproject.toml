@@ -1,7 +1,7 @@
 [project]
 name = "ethiopian-document-verification-system"
 version = "0.1.0"
-description = "Add your description here"
+description = "Configurable OCR verification of Ethiopian ID cards and land certificates"
 readme = "README.md"
 authors = [
     { name = "henok444", email = "novelopp@gmail.com" }

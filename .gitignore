@@ -2,14 +2,20 @@
 .venv
 __pycache__/
 models/*.onnx
+
+# Generated debug output and scratch images.
+data/debug*/
+data/crop/
+data/*.png
 data/test_rectified*.jpg
 src/cv/*.jpeg
 src/cv/id.png
 src/cv/cropped/
-data/debug_land/
-# Rectified real ID photos used to draw templates.
-src/cv_for_kebele_id/rectified_image_for_template/*
-!src/cv_for_kebele_id/rectified_image_for_template/.gitkeep
+grid.png
 
-
-
+# Real people's documents; keep them out of git.
+data/kebele_id/
+experiment/output/
+src/cv_for_kebele_id/
+src/cv/templates/*.png
+src/ocr/*.png

@@ -2,45 +2,64 @@ import numpy as np
 import pytest
 
 from src.cv.templates import (
-    DocumentTemplate,
-    FieldDefinition,
+    Document,
+    Template,
+    crop_box,
     list_templates,
     load_template,
+    normalize_box,
+    save_template,
+    template_path,
 )
 
-
-def test_list_templates_finds_national_id():
-    available = list_templates()
-    assert "national_id_v1" in available
+ID, LAND = Document.ID_CARD, Document.LAND_CERTIFICATE
 
 
-def test_load_template_valid():
-    template: DocumentTemplate = load_template("national_id_v1")
-    assert template.name == "national_id_v1"
-    assert template.size == (856, 540)
-    assert len(template.fields) >= 5
-
-    name_field = template.get_field("full_name_en")
-    assert name_field is not None
-    assert name_field.lang == "eng"
-    assert name_field.kind == "text"
+def test_normalize_box_orders_corners_and_clamps():
+    assert normalize_box(300, 80, 100, 20, 400, 200) == (0.25, 0.1, 0.75, 0.4)
+    assert normalize_box(-10, 0, 500, 100, 400, 200) == (0.0, 0.0, 1.0, 0.5)
+    with pytest.raises(ValueError):
+        normalize_box(50, 50, 50, 90, 400, 200)
 
 
-def test_field_crop_execution():
-    template: DocumentTemplate = load_template("national_id_v1")
-    dummy_img = np.zeros((540, 856, 3), dtype=np.uint8)
+def test_save_load_and_list_per_document(tmp_path):
+    save_template(
+        Template("Ganda 01", ID, (856, 540), {"name": (0.2, 0.1, 0.9, 0.2)}), tmp_path
+    )
+    save_template(
+        Template("Map card", LAND, (1414, 1000), {"woreda": (0.5, 0.4, 0.7, 0.5)}),
+        tmp_path,
+    )
 
-    crops = template.crop_all(dummy_img)
-    assert "full_name_en" in crops
-    assert "id" in crops
-    assert "sex_en" in crops
+    loaded = load_template(ID, "ganda  01", tmp_path)  # case and spacing insensitive
+    assert loaded.document == ID
+    assert loaded.page_size == (856, 540)
+    assert loaded.fields == {"name": (0.2, 0.1, 0.9, 0.2)}
+    assert loaded.created
+    assert list_templates(ID, tmp_path) == ["Ganda 01"]
+    assert list_templates(LAND, tmp_path) == ["Map card"]
+    assert load_template(LAND, "Ganda 01", tmp_path) is None
 
-    for name, crop in crops.items():
-        assert isinstance(crop, np.ndarray)
-        assert crop.shape[0] > 0
-        assert crop.shape[1] > 0
+
+def test_template_needs_a_name_and_a_box(tmp_path):
+    with pytest.raises(ValueError):
+        template_path(ID, "  ", tmp_path)
+    with pytest.raises(ValueError):
+        save_template(Template("empty", ID, (856, 540), {}), tmp_path)
 
 
-def test_load_missing_template_raises():
-    with pytest.raises(FileNotFoundError):
-        load_template("non_existent_document_template")
+def test_crop_box_scales_to_the_image():
+    image = np.zeros((200, 400, 3), np.uint8)
+    assert crop_box(image, (0.25, 0.1, 0.75, 0.4)).shape == (60, 200, 3)
+
+
+def test_shipped_templates_load():
+    assert {"national_id_v1", "tekeze"} <= set(list_templates(ID))
+    fayda = load_template(ID, "national_id_v1")
+    assert set(fayda.fields) == {
+        "name",
+        "date_of_birth",
+        "expiry_date",
+        "sex",
+        "id_number",
+    }

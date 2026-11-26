@@ -1,4 +1,5 @@
 from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -8,7 +9,7 @@ from src.ocr.tesseract_backend import TesseractOCR
 
 
 def test_tesseract_real_crop():
-    sample_path = Path("src/ocr/full_name_en.png")
+    sample_path = Path("tests/data/full_name_en.png")
     if not sample_path.exists():
         pytest.skip("full_name_en.png not found")
 

@@ -1,100 +1,83 @@
 import sys
 from pathlib import Path
 
-# Ensure project root is in sys.path so 'app' and 'src' packages can be imported
+# Ensure the project root is importable so 'app' resolves under `streamlit run`.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import streamlit as st  # noqa: E402
 
-from app.ui.components.result_card import render_loan_result  # noqa: E402
-from app.ui.services.api_client import (  # noqa: E402
-    APIClientError,
-    VerificationAPIClient,
-)
+from app.ui.components.document_options import document_options  # noqa: E402
+from app.ui.components.results import render_results  # noqa: E402
+from app.ui.services.api_client import APIClientError, PipelineAPIClient  # noqa: E402
 
-LANGUAGES = {"Amharic": "amharic", "Afaan Oromo": "afaan_oromo"}
-
-st.set_page_config(
-    page_title="Ethiopian Document Verification",
-    page_icon="🇪🇹",
-    layout="wide",
-)
-
-st.title("🇪🇹 Loan Collateral Verification")
+st.set_page_config(page_title="Document Verification", page_icon="🇪🇹", layout="wide")
+st.title("🇪🇹 Document Verification")
 st.caption(
-    "Upload the borrower's Kebele ID and land certificate. The name is read from "
-    "the ID using its kebele's template, the landholder name(s) from the land "
-    "certificate, and the system checks that they match."
+    "Choose, for each document, how to crop, which fields to extract, which OCR "
+    "to use, what to verify, and what to show; then choose the cross-checks."
 )
 
-client = VerificationAPIClient()
-
-# Fetched on every run so templates added with the template maker show up.
+client = PipelineAPIClient()
 try:
-    kebeles = client.get_kebeles()
+    catalog = client.get_options()
 except APIClientError as err:
-    kebeles = []
     st.error(str(err))
+    st.stop()
 
-id_col, land_col = st.columns(2)
-with id_col:
-    st.subheader("ID card")
-    id_file = st.file_uploader("ID card image", type=["png", "jpg", "jpeg"])
-    pick_col, refresh_col = st.columns([4, 1], vertical_alignment="bottom")
-    with pick_col:
-        kebele = st.selectbox(
-            "Kebele that issued the ID",
-            kebeles,
-            index=None,
-            placeholder="Choose a kebele" if kebeles else "No kebele templates yet",
-        )
-    with refresh_col:
-        if st.button("Refresh", help="Reload the kebele list"):
-            st.rerun()
-    if not kebeles:
-        st.info(
-            "Create a kebele template first: rectify an ID with "
-            "`uv run python -m src.cv_for_kebele_id.rectify_manual`, then draw the "
-            "name box on it with `uv run python -m src.cv_for_kebele_id.template_maker`"
-        )
-    if id_file:
-        st.image(id_file.getvalue(), use_container_width=True)
+id_tab, land_tab, cross_tab = st.tabs(
+    ["1. ID card", "2. Land certificate", "3. Cross-verification & run"]
+)
+with id_tab:
+    id_options, id_file = document_options(client, "id_card", "ID card", catalog)
+with land_tab:
+    land_options, land_file = document_options(
+        client, "land_certificate", "Land certificate", catalog
+    )
+with cross_tab:
+    both = id_options is not None and land_options is not None
+    cross = st.multiselect(
+        "Cross-checks between the two documents",
+        list(catalog["cross"]),
+        default=list(catalog["cross"]) if both else [],
+        format_func=catalog["cross"].get,
+        disabled=not both,
+        help="Needs both documents.",
+    )
 
-with land_col:
-    st.subheader("Land certificate")
-    land_file = st.file_uploader("Land certificate image", type=["png", "jpg", "jpeg"])
-    land_language_label = st.selectbox("Land certificate language", list(LANGUAGES))
-    if land_file:
-        st.image(land_file.getvalue(), use_container_width=True)
+    def as_upload(file):
+        return file and (file.name, file.getvalue(), file.type or "image/png")
 
-if st.button("Verify", type="primary"):
-    if not id_file or not land_file:
-        st.error("Upload both the ID card and the land certificate.")
-    elif not kebele:
-        st.error("Choose the kebele that issued the ID card.")
-    else:
-        with st.spinner("Reading both documents (can take minutes)..."):
-            try:
-                st.session_state["loan_result"] = client.verify_loan(
-                    id_image=(
-                        id_file.name,
-                        id_file.getvalue(),
-                        id_file.type or "image/png",
-                    ),
-                    land_image=(
-                        land_file.name,
-                        land_file.getvalue(),
-                        land_file.type or "image/png",
-                    ),
-                    land_language=LANGUAGES[land_language_label],
-                    kebele=kebele,
-                )
-            except APIClientError as err:
-                st.session_state.pop("loan_result", None)
-                st.error(str(err))
+    if st.button("Run", type="primary"):
+        missing = [
+            title
+            for title, opts, file in (
+                ("ID card", id_options, id_file),
+                ("land certificate", land_options, land_file),
+            )
+            if opts is not None and file is None
+        ]
+        if id_options is None and land_options is None:
+            st.error("Turn on at least one document.")
+        elif missing:
+            st.error(f"Upload the {' and '.join(missing)} image.")
+        else:
+            with st.spinner("Running (OCR on CPU can take a few minutes)..."):
+                try:
+                    st.session_state["result"] = client.run(
+                        {
+                            "id_card": id_options,
+                            "land_certificate": land_options,
+                            "cross": cross if both else [],
+                        },
+                        as_upload(id_file),
+                        as_upload(land_file),
+                    )
+                except APIClientError as err:
+                    st.session_state.pop("result", None)
+                    st.error(str(err))
 
-if "loan_result" in st.session_state:
+if "result" in st.session_state:
     st.divider()
-    render_loan_result(st.session_state["loan_result"])
+    render_results(st.session_state["result"])
