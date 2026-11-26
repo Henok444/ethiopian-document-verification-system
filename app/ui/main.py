@@ -13,7 +13,7 @@ from app.ui.components.results import render_results  # noqa: E402
 from app.ui.services.api_client import APIClientError, PipelineAPIClient  # noqa: E402
 
 st.set_page_config(page_title="Document Verification", page_icon="🇪🇹", layout="wide")
-st.title("🇪🇹 Document Verification")
+st.title("Lersha Document Verification")
 st.caption(
     "Choose, for each document, how to crop, which fields to extract, which OCR "
     "to use, what to verify, and what to show; then choose the cross-checks."
