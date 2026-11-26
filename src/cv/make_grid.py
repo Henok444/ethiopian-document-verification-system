@@ -1,8 +1,8 @@
 import sys
 import cv2
-
+print(sys.argv[1])
 img = cv2.imread(sys.argv[1])
-step = int(sys.argv[2]) if len(sys.argv) > 2 else 50
+step = int(sys.argv[2]) if len(sys.argv) > 2 else 10
 H, W = img.shape[:2]
 grid = img.copy()
 

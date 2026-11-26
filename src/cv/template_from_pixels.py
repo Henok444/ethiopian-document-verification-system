@@ -3,10 +3,16 @@ from pathlib import Path
 
 import cv2
 
-IMAGE = "final.jpeg"       # the rectified reference image
-NAME = "national_id_v1"
+IMAGE = "/home/vini/06-work/ethiopian-document-verification-system/data/kebele_id/kebele_id_2.png"       # the rectified reference image
+NAME = "kebele_amhara_id_v1"
 
 # name, x1, y1, x2, y2 (pixels, read off grid.png), lang, kind
+BOXES = [
+    ("full_name_en", 20, 20, 360 , 90, "amh", "text")
+    
+    ]
+"""
+national id 
 BOXES = [
     ("full_name_en", 320, 170, 600, 210, "eng", "text"),
     ("date_of_birth_en",     320, 250, 600, 280, "eng", "date"),
@@ -15,6 +21,7 @@ BOXES = [
     ("id"  , 420 , 460 , 660 ,510 , "eng" , "number")
     
     ]
+    """
 
 img = cv2.imread(IMAGE)
 H, W = img.shape[:2]
