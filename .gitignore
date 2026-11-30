@@ -19,3 +19,7 @@ experiment/output/
 src/cv_for_kebele_id/
 src/cv/templates/*.png
 src/ocr/*.png
+
+# Local experiments and data; never committed from now on.
+experiment/
+data/
