@@ -30,11 +30,18 @@ For **each document** (ID card, land certificate):
 |---|---|
 | Crop | **auto**: detect text lines and find fields by their printed labels · **template**: rectify the photo, then crop each field's box (choose a template, or create one in the UI) |
 | Extraction | ID: name, ID number, date of birth, issue date, expiry date, sex · Land: landholder name(s), region, woreda, parcel ID, area, issue date |
-| OCR | auto, Surya (Ge'ez), PaddleOCR (Latin), Tesseract, ensemble; plus the language: Amharic, Afaan Oromo, English |
+| OCR | auto, Surya (Ge'ez), PaddleOCR (Latin), Tesseract, ensemble, MinerU2.5-Pro (Latin); plus the language: Amharic, Afaan Oromo, English |
 | Verification | ID: name, ID number format, not expired, date of birth · Land: landholder name, known woreda, issue date |
 | Output | any extracted field, red-line boxes, cropped lines / field crops, rectified image, raw OCR text |
 
 Then **cross-verification**: does the ID name match a landholder.
+
+**MinerU2.5-Pro** runs in its own worker process (`src/ocr/mineru_worker.py`,
+started with `uv run --script`) because it needs a newer `transformers` than
+Surya. The first time it is chosen, the worker installs its packages and
+downloads the model (~2.5 GB); after that it loads in about 30 s and reads a
+line in about 5 s on CPU. It reads Latin script only; on Ge'ez or empty crops
+it writes nonsense with low confidence, which sends the field to review.
 
 Fields a chosen verification, output or cross-check needs are extracted
 automatically. An unreadable value always gives *needs review*, never *failed*.
@@ -45,7 +52,7 @@ automatically. An unreadable value always gives *needs review*, never *failed*.
 src/
   cv/            rectifier.py, line_detector.py (docTR), templates.py, drawing.py
                  templates/<document>/<name>.json   field boxes per layout
-  ocr/           Surya, Paddle, Tesseract backends, ensemble, engines.py (choice),
+  ocr/           Surya, Paddle, Tesseract, MinerU backends, ensemble, engines.py (choice),
                  line_reader.py (reads detected lines, drops invented text)
   extraction/    labels.py (printed labels per language), field_finder.py,
                  parsers.py, names.py, dates.py (Ethiopian + English), extract.py

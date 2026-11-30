@@ -8,6 +8,7 @@ import numpy as np
 
 from src.ocr.base import OCRResult
 from src.ocr.ensemble import EnsembleOCR
+from src.ocr.mineru_backend import MinerUOCR
 
 Recognizer = Callable[[np.ndarray], OCRResult]
 
@@ -24,6 +25,7 @@ class OcrEngine(StrEnum):
     PADDLE = "paddle"
     TESSERACT = "tesseract"
     ENSEMBLE = "ensemble"
+    MINERU = "mineru"
 
 
 ENGINE_LABELS = {
@@ -32,6 +34,7 @@ ENGINE_LABELS = {
     OcrEngine.PADDLE: "PaddleOCR (Latin script)",
     OcrEngine.TESSERACT: "Tesseract (Amharic or English model)",
     OcrEngine.ENSEMBLE: "Ensemble (Surya for Amharic, best of Paddle/Tesseract)",
+    OcrEngine.MINERU: "MinerU2.5-Pro (Latin script; slow on CPU, loads on first use)",
 }
 
 
@@ -49,6 +52,12 @@ def _models() -> EnsembleOCR:
     return EnsembleOCR()
 
 
+@cache
+def _mineru() -> MinerUOCR:
+    """One MinerU worker process, started on first use and shared."""
+    return MinerUOCR()
+
+
 def resolve(engine: OcrEngine, language: Language) -> OcrEngine:
     if engine == OcrEngine.AUTO:
         return OcrEngine.SURYA if is_geez(language) else OcrEngine.ENSEMBLE
@@ -57,9 +66,13 @@ def resolve(engine: OcrEngine, language: Language) -> OcrEngine:
 
 def recognizer(engine: OcrEngine, language: Language) -> Recognizer:
     """A function reading one crop with the chosen engine."""
+    engine = resolve(engine, language)
+    if engine == OcrEngine.MINERU:
+        mineru = _mineru()
+        return lambda image: mineru.recognize(image)
     models = _models()
     lang = _tesseract_lang(language)
-    match resolve(engine, language):
+    match engine:
         case OcrEngine.SURYA:
             return lambda image: models.surya.recognize(image, lang="amh")
         case OcrEngine.PADDLE:
