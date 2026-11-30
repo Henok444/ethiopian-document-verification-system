@@ -14,6 +14,15 @@ from src.verification.rules import RULES
 class CropMode(StrEnum):
     AUTO = "auto"  # detect text lines and find fields by their printed labels
     TEMPLATE = "template"  # rectify, then crop the template's field boxes
+    LEGACY = "legacy"  # original OpenCV line cropper, then find fields like auto
+
+
+# Crop modes that find fields by their printed labels, and where each is offered.
+LABEL_CROPS = (CropMode.AUTO, CropMode.LEGACY)
+CROP_MODES = {
+    Document.ID_CARD: [CropMode.AUTO, CropMode.TEMPLATE, CropMode.LEGACY],
+    Document.LAND_CERTIFICATE: [CropMode.AUTO, CropMode.TEMPLATE],
+}
 
 
 VISUAL_OUTPUTS = {
@@ -48,12 +57,14 @@ class DocumentOptions:
         _subset(self.fields, FIELDS[document], f"{name} field")
         _subset(self.verify, RULES[document], f"{name} verification")
         _subset(self.outputs, output_options(document), f"{name} output")
+        if self.crop not in CROP_MODES[document]:
+            raise ValueError(f"{name}: {self.crop.value} crop is not offered")
         if self.crop == CropMode.TEMPLATE and not self.template:
             raise ValueError(f"{name}: template crop needs a template")
-        if self.crop == CropMode.AUTO and self.language not in LABELS[document]:
+        if self.crop in LABEL_CROPS and self.language not in LABELS[document]:
             raise ValueError(
-                f"{name}: automatic crop has no {self.language.value} labels; "
-                "use a template or another language"
+                f"{name}: {self.crop.value} crop has no {self.language.value} "
+                "labels; use a template or another language"
             )
 
     def fields_to_extract(
@@ -129,6 +140,7 @@ def catalog() -> dict:
         "crop_modes": [m.value for m in CropMode],
         "documents": {
             document.value: {
+                "crop_modes": [m.value for m in CROP_MODES[document]],
                 "fields": {f: FIELD_LABELS[f] for f in FIELDS[document]},
                 "auto_crop_languages": [lang.value for lang in LABELS[document]],
                 "verifications": {k: r.label for k, r in RULES[document].items()},

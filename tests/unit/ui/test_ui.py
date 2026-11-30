@@ -118,6 +118,16 @@ def test_run_without_images_asks_for_them(fake_api):
     assert "run" not in fake_api
 
 
+def test_legacy_crop_is_offered_for_the_id_card_only():
+    at = app()
+    assert at.radio(key="id_card_crop").options == [
+        "Crop automatically (detect text lines, find printed labels)",
+        "Crop using a template",
+        "Legacy OpenCV cropper (original crop.py, then find printed labels)",
+    ]
+    assert len(at.radio(key="land_certificate_crop").options) == 2
+
+
 def test_template_crop_offers_existing_templates():
     at = app()
     at.radio(key="id_card_crop").set_value("template").run()

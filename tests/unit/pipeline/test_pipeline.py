@@ -52,6 +52,17 @@ def test_fields_needed_by_rules_outputs_and_checks_are_added():
         ),
         (RunOptions(id_card=options(crop=CropMode.TEMPLATE)), "needs a template"),
         (
+            RunOptions(land_certificate=options(crop=CropMode.LEGACY)),
+            "legacy crop is not offered",
+        ),
+        (
+            RunOptions(
+                id_card=DocumentOptions(Language.ENGLISH, crop=CropMode.LEGACY),
+                land_certificate=DocumentOptions(Language.ENGLISH),
+            ),
+            "auto crop has no english labels",
+        ),
+        (
             RunOptions(land_certificate=DocumentOptions(language=Language.ENGLISH)),
             "no english labels",
         ),
@@ -91,6 +102,8 @@ def test_catalog_lists_every_choice():
     assert "field:name" in c["documents"]["id_card"]["outputs"]
     assert "boxes" in c["documents"]["land_certificate"]["outputs"]
     assert c["cross"] == {"name": "Borrower's ID name matches a landholder"}
+    assert c["documents"]["id_card"]["crop_modes"] == ["auto", "template", "legacy"]
+    assert c["documents"]["land_certificate"]["crop_modes"] == ["auto", "template"]
 
 
 # --- running with fake CV and OCR ---------------------------------------------------
@@ -178,3 +191,26 @@ def test_options_without_an_image_are_rejected(fake):
 def test_nothing_verified_gives_no_status(fake):
     opts = RunOptions(land_certificate=options(fields=["landholder_name"]))
     assert run(opts, land_image=PAGE).status is None
+
+
+def test_legacy_crop_uses_the_opencv_cropper(fake, monkeypatch):
+    monkeypatch.setattr(
+        run_module, "detect_lines", lambda image: pytest.fail("docTR ran")
+    )
+    lines = [
+        TextLine((0, 0, 300, 30), np.zeros((30, 300, 3), np.uint8)),
+        TextLine((0, 40, 300, 70), np.zeros((30, 300, 3), np.uint8)),
+    ]
+    monkeypatch.setattr(run_module, "legacy_lines", lambda image: lines)
+    texts = iter(["Maqaa Guutuu:", "Caalaa Bultum Gammachuu"])
+    monkeypatch.setattr(
+        run_module,
+        "recognizer",
+        lambda engine, language: lambda crop: OCRResult(next(texts), 0.9),
+    )
+    opts = RunOptions(
+        id_card=options(crop=CropMode.LEGACY, fields=["name"], outputs=["rectified"])
+    )
+    result = run(opts, id_image=PAGE).id_card
+    assert result.fields["name"].value == "Caalaa Bultum Gammachuu"
+    assert any("legacy crop reads the photo as is" in n for n in result.notes)

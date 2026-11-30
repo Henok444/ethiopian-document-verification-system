@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from src.cv.drawing import draw_boxes, to_pixels
+from src.cv.legacy_cropper import legacy_lines
 from src.cv.line_detector import detect_lines
 from src.cv.rectifier import rectify_document
 from src.cv.templates import Document, load_template
@@ -67,7 +68,8 @@ def load_image(image: Image) -> np.ndarray:
 
 
 def _auto_crop(image, document, opts, fields) -> DocumentResult:
-    lines = detect_lines(image)
+    detect = legacy_lines if opts.crop == CropMode.LEGACY else detect_lines
+    lines = detect(image)
     ocr_lines, readings = read_lines(
         lines,
         recognizer(opts.ocr_engine, opts.language),
@@ -92,7 +94,9 @@ def _auto_crop(image, document, opts, fields) -> DocumentResult:
     if "ocr_text" in opts.outputs:
         result.ocr_text = [asdict(r) for r in readings]
     if "rectified" in opts.outputs:
-        result.notes.append("No rectified image: automatic crop reads the photo as is")
+        result.notes.append(
+            f"No rectified image: {opts.crop.value} crop reads the photo as is"
+        )
     return result
 
 

@@ -10,6 +10,12 @@ LANGUAGE_LABELS = {
     "afaan_oromo": "Afaan Oromo",
     "english": "English",
 }
+CROP_LABELS = {
+    "auto": "Crop automatically (detect text lines, find printed labels)",
+    "template": "Crop using a template",
+    "legacy": "Legacy OpenCV cropper (original crop.py, then find printed labels)",
+}
+LABEL_CROPS = ("auto", "legacy")  # crops that find fields by their printed labels
 DEFAULT_FIELDS = {"id_card": ["name"], "land_certificate": ["landholder_name"]}
 
 
@@ -36,17 +42,14 @@ def document_options(
     st.markdown("##### a) Crop")
     crop = st.radio(
         "How to find the fields",
-        ["auto", "template"],
-        format_func={
-            "auto": "Crop automatically (detect text lines, find printed labels)",
-            "template": "Crop using a template",
-        }.get,
+        info["crop_modes"],
+        format_func=CROP_LABELS.get,
         key=f"{document}_crop",
     )
-    if crop == "auto" and language not in info["auto_crop_languages"]:
+    if crop in LABEL_CROPS and language not in info["auto_crop_languages"]:
         st.warning(
-            f"Automatic crop has no {LANGUAGE_LABELS[language]} labels for this "
-            "document; use a template."
+            f"{CROP_LABELS[crop].split(' (')[0]} has no {LANGUAGE_LABELS[language]} "
+            "labels for this document; use a template."
         )
     template = None
     if crop == "template":
