@@ -4,6 +4,37 @@ Reads an ID card and a land certificate, extracts the fields you choose, verifie
 each document, and cross-checks them (e.g. the borrower's name against the
 registered landholders). Every step is a choice you make per run.
 
+Built for agricultural lending in Ethiopia, where a loan application comes with
+phone photos of a Kebele or Fayda ID and a land-holding certificate. The
+documents are in **Amharic (Ge'ez script), Afaan Oromo or English**, often
+bilingual, sometimes handwritten. Off-the-shelf OCR handles none of that well,
+so the system lets each step be swapped and compared.
+
+```mermaid
+flowchart LR
+    A[Photo] --> B[Crop<br/>auto · template · legacy]
+    B --> C[OCR<br/>Surya · PaddleOCR · Tesseract<br/>MinerU · ensemble]
+    C --> D[Field extraction<br/>labels · parsers · Ethiopian dates]
+    D --> E[Verification<br/>per-document rules]
+    E --> F[Cross-check<br/>ID name ↔ landholders]
+    F --> G[pass · needs review · fail]
+```
+
+## The research behind the OCR choices
+
+The engines on offer were chosen by benchmarking about 15 OCR and
+vision-language models on cropped text lines from real documents (character
+error rate, lower is better):
+
+| Script | Best setup | CER | Runner-up |
+|---|---|---|---|
+| Printed Amharic | Surya Ethiopic + invented-text filter | **16.6%** (0.16 s/line) | Tesseract `amh`: 26.3% |
+| Handwritten Afaan Oromo | PP-OCR | **13.6%** | MinerU2.5-Pro / dots.mocr: 27.1% |
+| Handwritten Amharic | Surya Ethiopic + filter | 48.2% | — still an open problem |
+
+The "invented-text filter" drops outputs longer than a crop could physically
+hold. Without it, models trained on news text turn noise into whole sentences.
+
 ## Run it
 
 ```bash
@@ -58,12 +89,15 @@ src/
                  parsers.py, names.py, dates.py (Ethiopian + English), extract.py
   verification/  rules.py (per document), cross.py, name_matcher.py, woredas.py
   pipeline/      options.py (every choice, validated), runner.py (runs them)
-  tools/         template_maker.py
+  cv/            legacy_cropper.py (the original OpenCV line cropper, a crop choice for ID cards)
+  tools/         template_maker.py, crop_maker.py (draw boxes → labelled crop dataset)
 app/
   api/           GET /options · GET/POST /templates · POST /templates/rectify · POST /run
   ui/            Streamlit app built from GET /options
-experiment/      handwriting_compare.py (handwriting recognizers, not wired in)
 ```
+
+The only document images in the repository are official specimens and mock-ups
+(e.g. the Fayda "Test Test Test" card). No real person's document is kept.
 
 ## Notes
 
